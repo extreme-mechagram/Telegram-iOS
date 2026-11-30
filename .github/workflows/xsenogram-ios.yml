@@ -29,6 +29,10 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           xcodebuild -version
+      - name: Apply startup and native GRAM wallet fixes
+        run: |
+          git apply --check Tools/xsenogram/ios-gram.patch
+          git apply Tools/xsenogram/ios-gram.patch
       - name: Configure Xsenogram
         run: |
           python3 - <<'PY'
@@ -69,6 +73,10 @@ jobs:
           build.write_text(build.read_text().replace('<string>Telegram</string>','<string>Xsenogram</string>'))
           print('Xsenogram endpoint, RSA and application configuration applied')
           PY
+      - name: Test standalone storage and preserve existing accounts
+        run: |
+          swiftc submodules/TelegramUI/Sources/XsenogramStorage.swift Tools/xsenogram/StorageTests/main.swift -o "$RUNNER_TEMP/xsenogram-storage-tests"
+          "$RUNNER_TEMP/xsenogram-storage-tests"
       - name: Build IPA
         run: |
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs

@@ -1,0 +1,183 @@
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -290,7 +290,9 @@
+         let appGroupName = "group.\(baseAppBundleId)"
+ 
+         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
+-        configuration.sharedContainerIdentifier = appGroupName
++        if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) != nil {
++            configuration.sharedContainerIdentifier = appGroupName
++        }
+         configuration.isDiscretionary = false
+         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
+         self.urlSessions.append(session)
+@@ -641,8 +643,30 @@
+             isICloudEnabled: buildConfig.isICloudEnabled
+         )
+         
+-        guard let appGroupUrl = maybeAppGroupUrl else {
+-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
++        let appGroupUrl: URL
++        do {
++            guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
++                throw NSError(domain: "XsenogramStorage", code: 1)
++            }
++            appGroupUrl = try xsenogramStorageContainer(appGroupURL: maybeAppGroupUrl, applicationSupportURL: support)
++        } catch {
++            // The original early return left the UIWindow hidden: a black launch.
++            let failure = UIViewController()
++            failure.view.backgroundColor = .white
++            let message = UILabel()
++            message.text = "Не удалось открыть хранилище Xsenogram. Проверьте свободное место и перезапустите приложение."
++            message.textColor = .black
++            message.numberOfLines = 0
++            message.textAlignment = .center
++            message.translatesAutoresizingMaskIntoConstraints = false
++            failure.view.addSubview(message)
++            NSLayoutConstraint.activate([
++                message.centerYAnchor.constraint(equalTo: failure.view.centerYAnchor),
++                message.leadingAnchor.constraint(equalTo: failure.view.leadingAnchor, constant: 24),
++                message.trailingAnchor.constraint(equalTo: failure.view.trailingAnchor, constant: -24)
++            ])
++            window.rootViewController = failure
++            window.makeKeyAndVisible()
+             return true
+         }
+         
+--- a/submodules/TelegramUI/Sources/AccountContext.swift
++++ b/submodules/TelegramUI/Sources/AccountContext.swift
+@@ -314,7 +314,7 @@
+         }
+         
+         self.account.stateManager.starsContext = self.starsContext
+-        self.account.stateManager.tonContext = self.starsContext
++        self.account.stateManager.tonContext = self.tonContext
+                 
+         self.cachedGroupCallContexts = AccountGroupCallContextCacheImpl()
+         
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
+@@ -273,23 +273,11 @@
+             }))
+         }
+     }
+-    if let tonState = data.tonState {
+-        if abs(tonState.balance.value) > 0 {
+-            let balanceText: NSAttributedString
+-            if abs(tonState.balance.value) > 0 {
+-                let formattedLabel = formatTonAmountText(tonState.balance.value, dateTimeFormat: presentationData.dateTimeFormat)
+-                let smallLabelFont = Font.regular(floor(presentationData.listsFontSize.itemListBaseFontSize / 17.0 * 13.0))
+-                let labelFont = Font.regular(presentationData.listsFontSize.itemListBaseFontSize)
+-                let labelColor = presentationData.theme.list.itemSecondaryTextColor
+-                balanceText = tonAmountAttributedString(formattedLabel, integralFont: labelFont, fractionalFont: smallLabelFont, color: labelColor, decimalSeparator: presentationData.dateTimeFormat.decimalSeparator)
+-            } else {
+-                balanceText = NSAttributedString()
+-            }
+-            items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 103, label: .attributedText(balanceText), text: presentationData.strings.Settings_MyTon, icon: PresentationResourcesSettings.ton, action: {
+-                interaction.openSettings(.ton)
+-            }))
+-        }
+-    }
++    let gramBalance = data.tonState?.balance.value ?? 0
++    let gramLabel = data.tonState == nil ? "…" : formatTonAmountText(gramBalance, dateTimeFormat: presentationData.dateTimeFormat)
++    items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 103, label: .text(gramLabel), text: "Кошелёк GRAM", icon: PresentationResourcesSettings.ton, action: {
++        interaction.openSettings(.ton)
++    }))
+     if !isPremiumDisabled || context.isPremium {
+         items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 104, label: .text(""), additionalBadgeLabel: nil, text: presentationData.strings.Settings_Business, icon: PresentationResourcesSettings.business, action: {
+             interaction.openSettings(.businessSetup)
+--- a/submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsScreen.swift
++++ b/submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsScreen.swift
+@@ -510,8 +510,8 @@
+             let titleString: String
+             let descriptionString: String
+             if component.starsContext.ton {
+-                titleString = environment.strings.Stars_Ton_Title
+-                descriptionString = environment.strings.Stars_Ton_Description
++                titleString = "Кошелёк GRAM"
++                descriptionString = "Баланс и история операций вашего аккаунта Xsenogram"
+             } else {
+                 titleString = environment.strings.Stars_Intro_Title
+                 descriptionString = environment.strings.Stars_Intro_Description
+@@ -715,7 +715,7 @@
+                 return (TelegramTextAttributes.URL, contents)
+             })
+             
+-            let balanceInfoRawString = environment.strings.Ton_WithdrawViaFragment_Info
++            let balanceInfoRawString = "GRAM — внутренняя валюта Xsenogram. Покупка и подтверждение переводов выполняются в криптоботе."
+             let balanceInfoString = NSMutableAttributedString(attributedString: parseMarkdownIntoAttributedString(balanceInfoRawString, attributes: termsMarkdownAttributes, textAlignment: .natural))
+             if self.cachedChevronImage == nil || self.cachedChevronImage?.1 !== environment.theme {
+                 self.cachedChevronImage = (generateTintedImage(image: UIImage(bundleImageName: "Contact List/SubtitleArrow"), color: environment.theme.list.itemAccentColor)!, environment.theme)
+@@ -757,8 +757,8 @@
+                             count: self.starsState?.balance ?? StarsAmount.zero,
+                             currency: component.starsContext.ton ? .ton : .stars,
+                             rate: nil,
+-                            actionTitle: component.starsContext.ton ? environment.strings.Ton_WithdrawViaFragment : (withdrawAvailable ? environment.strings.Stars_Intro_BuyShort : environment.strings.Stars_Intro_Buy),
+-                            actionAvailable: (!premiumConfiguration.areStarsDisabled && !premiumConfiguration.isPremiumDisabled),
++                            actionTitle: component.starsContext.ton ? "Перевести GRAM" : (withdrawAvailable ? environment.strings.Stars_Intro_BuyShort : environment.strings.Stars_Intro_Buy),
++                            actionAvailable: component.starsContext.ton || (!premiumConfiguration.areStarsDisabled && !premiumConfiguration.isPremiumDisabled),
+                             actionIsEnabled: true,
+                             actionIcon: component.starsContext.ton ? nil : PresentationResourcesItemList.itemListRoundTopupIcon(environment.theme),
+                             action: { [weak self] in
+@@ -779,7 +779,7 @@
+                                 }
+                                 component.withdraw()
+                             } : nil,
+-                            additionalAction: (premiumConfiguration.starsGiftsPurchaseAvailable && !premiumConfiguration.isPremiumDisabled && !component.starsContext.ton) ? AnyComponent(
++                            additionalAction: (component.starsContext.ton || (premiumConfiguration.starsGiftsPurchaseAvailable && !premiumConfiguration.isPremiumDisabled)) ? AnyComponent(
+                                 Button(
+                                     content: AnyComponent(
+                                         HStack([
+@@ -789,13 +789,18 @@
+                                             ),
+                                             AnyComponentWithIdentity(
+                                                 id: "label",
+-                                                component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: environment.strings.Stars_Intro_GiftStars, font: Font.regular(17.0), textColor: environment.theme.list.itemAccentColor))))
++                                                component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: component.starsContext.ton ? "Купить GRAM" : environment.strings.Stars_Intro_GiftStars, font: Font.regular(17.0), textColor: environment.theme.list.itemAccentColor))))
+                                             )
+                                         ],
+                                         spacing: 6.0)
+                                     ),
+                                     action: {
+-                                        component.gift()
++                                        if component.starsContext.ton {
++                                            let data = component.context.sharedContext.currentPresentationData.with { $0 }
++                                            component.context.sharedContext.openExternalUrl(context: component.context, urlContext: .generic, url: "tg://resolve?domain=crypto_bot", forceExternal: false, presentationData: data, navigationController: nil, dismissInput: {})
++                                        } else {
++                                            component.gift()
++                                        }
+                                     }
+                                 )
+                             ) : nil
+@@ -1254,6 +1259,9 @@
+         ), navigationBarAppearance: .default)
+         
+         self.navigationPresentation = .modalInLargeLayout
++        if starsContext.ton {
++            starsContext.load(force: true)
++        }
+         
+         self.options.set(.single([]) |> then(context.engine.payments.starsTopUpOptions()))
+         
+@@ -1362,19 +1370,8 @@
+             }
+             
+             if self.starsContext.ton {
+-                let _ = (context.engine.peers.checkStarsRevenueWithdrawalAvailability()
+-                |> deliverOnMainQueue).start(error: { [weak self] error in
+-                    guard let self else {
+-                        return
+-                    }
+-                    let controller = revenueWithdrawalController(context: context, peerId: context.account.peerId, initialError: error, present: { [weak self] c, _ in
+-                        self?.present(c, in: .window(.root))
+-                    }, completion: { url in
+-                        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+-                        context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: true, presentationData: presentationData, navigationController: nil, dismissInput: {})
+-                    })
+-                    self.present(controller, in: .window(.root))
+-                })
++                let data = context.sharedContext.currentPresentationData.with { $0 }
++                context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: "tg://resolve?domain=crypto_bot", forceExternal: false, presentationData: data, navigationController: self.navigationController as? NavigationController, dismissInput: {})
+             } else {
+                 let controller = self.context.sharedContext.makeStarsStatisticsScreen(context: context, peerId: context.account.peerId, revenueContext: self.starsRevenueStatsContext)
+                 self.push(controller)
