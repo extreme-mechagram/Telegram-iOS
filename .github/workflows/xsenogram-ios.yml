@@ -1,13 +1,15 @@
 name: Xsenogram iOS
 on:
   push:
-    branches: [master]
-    paths: [".github/workflows/xsenogram-ios.yml"]
+    branches: [xsenogram-ios-build]
   pull_request:
     branches: [master]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: xsenogram-ios-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 jobs:
   ipa:
     runs-on: macos-26-intel
