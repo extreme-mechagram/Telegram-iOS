@@ -1,54 +1,99 @@
 name: Xsenogram iOS
 on:
   push:
+    branches: [xsenogram-ios-build]
+  pull_request:
     branches: [master]
-    paths: [".github/workflows/xsenogram-ios.yml"]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: xsenogram-ios-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 jobs:
   ipa:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: xsenogram-ios-20261125
+          ref: xsenogram-ios-build
           submodules: recursive
           fetch-depth: 1
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/bazel-cache
+            ${{ runner.temp }}/bazel-root
+          key: xsenogram-ios-intel-v1-${{ github.run_id }}
+          restore-keys: xsenogram-ios-intel-v1-
       - name: Select Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           xcodebuild -version
+      - name: Apply startup and native GRAM wallet fixes
+        run: |
+          git apply --check Tools/xsenogram/ios-gram.patch
+          git apply Tools/xsenogram/ios-gram.patch
       - name: Configure Xsenogram
         run: |
           python3 - <<'PY'
           import json, re
           from pathlib import Path
+          versions=Path('versions.json')
+          data=json.loads(versions.read_text())
+          data['bazel']='8.4.2:ce73346274c379f77880db8bd8b9c8569885fe56f19386173760949da9078df0'
+          versions.write_text(json.dumps(data,indent=2))
           network=Path('submodules/TelegramCore/Sources/Network/Network.swift')
           text=network.read_text()
           assert text.count('177.3.213.27')==5, 'Unexpected seed address layout'
           network.write_text(text.replace('177.3.213.27','31.77.129.33'))
           context=Path('submodules/MtProtoKit/Sources/MTContext.m')
           text=context.read_text()
-          pem='-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxF//0M0+/5PzgdNagTX+\nJ+dJgr75ZCTuiG8i4x7YwmJF+jiOGCjm7X7BLCaMc1+hOZYDL3+Gvle/AKykW1qo\nuaCJMVx/H+2l8LFXLelZ2PLawTb8A7BlTqWzL3db5BugMNWziL9TuhR8In1bwKY0\n7QVpR9in5zjAsAGLBk+mGt0DnVyMf1Xop2lLCFNmm0F4ykcAeaLCCIPbGWddliLY\n8xEEhI4GO2l1U3kZMwIOdOnAGJFtgUAoTe+FHR6F1s9adCVZB1teL/hf9R+WmekJ\nwygVz0MYEH7y6U49T45+/W7OF6X6g0W0j1uSSrsY4qN7twxbTad9zdGZ7ys+9v+P\nuQIDAQAB\n-----END PUBLIC KEY-----\n'
+          pem=Path('Tools/xsenogram/server-rsa-pkcs1.pub').read_text()
           key='NSString *serverPubKey = @'+json.dumps(pem)+';'
           text,n=re.subn(r'NSString \*serverPubKey = @.*?;',lambda _:key,text,count=1,flags=re.S)
           assert n==1
           text,n=re.subn(r'@"fingerprint": @\(0x[0-9a-fA-F]+LL\)', '@"fingerprint": @(0x9dbe5a4c45febeffULL)',text,count=1)
           assert n==1
           context.write_text(text)
+          auth=Path('submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m')
+          text=auth.read_text()
+          old='_publicKeys = defaultPublicKeys(!mtProto.context.isTestingEnvironment);'
+          new='_publicKeys = [self convertPublicKeysFromDictionaries:[mtProto.context publicKeysForDatacenterWithId:mtProto.datacenterId]];'
+          assert text.count(old)==1, 'Unexpected regular-auth RSA selection'
+          text=text.replace(old,new)
+          assert old not in text
+          text,n=re.subn(r'static NSArray<MTDatacenterAuthPublicKey \*> \*defaultPublicKeys\(bool isProduction\) \{.*?\n\}\n', '', text, count=1, flags=re.S)
+          assert n==1, 'Unused official-RSA fallback removal failed'
+          auth.write_text(text)
+          print('Regular auth and CDN both select the configured Xsenogram public key')
           cfg=Path('build-system/appstore-configuration.json')
           data=json.loads(cfg.read_text())
           data.update(bundle_id='org.xsenogram.ios',api_id='6',api_hash='0'*32,is_internal_build='true',is_appstore_build='false',app_specific_url_scheme='xsenogram',enable_siri=False,enable_icloud=False)
           cfg.write_text(json.dumps(data,indent=2))
           make=Path('build-system/Make/Make.py')
           text=make.read_text().replace('self.disable_provisioning_profiles = False','self.disable_provisioning_profiles = True')
+          text=text.replace('    if codesigning_data.aps_environment is None:', '    if codesigning_data.aps_environment is None and bazel_command_line is not None and bazel_command_line.disable_provisioning_profiles:\n        codesigning_data.aps_environment = "development"\n    if codesigning_data.aps_environment is None:')
+          text=text.replace("'--announce_rc',", "'--announce_rc', '--features=disable_legacy_signing',")
           make.write_text(text)
+          profile=Path('build-system/bazel-rules/rules_apple/apple/internal/partials/provisioning_profile.bzl')
+          text=profile.read_text()
+          text,n=re.subn(r'    if not profile_artifact:\n        fail\(.*?\n        \)', '    if not profile_artifact:\n        return struct(bundle_files = [])', text, count=1, flags=re.S)
+          assert n==1, 'Unsigned provisioning patch did not apply'
+          profile.write_text(text)
           build=Path('Telegram/BUILD')
           build.write_text(build.read_text().replace('<string>Telegram</string>','<string>Xsenogram</string>'))
           print('Xsenogram endpoint, RSA and application configuration applied')
           PY
+      - name: Verify RSA format accepted by the iOS encryption provider
+        run: |
+          openssl rsa -RSAPublicKey_in -in Tools/xsenogram/server-rsa-pkcs1.pub -noout -text > "$RUNNER_TEMP/xsenogram-rsa-public.txt"
+          test -s "$RUNNER_TEMP/xsenogram-rsa-public.txt"
+      - name: Test standalone storage and preserve existing accounts
+        run: |
+          swiftc submodules/TelegramUI/Sources/XsenogramStorage.swift Tools/xsenogram/StorageTests/main.swift -o "$RUNNER_TEMP/xsenogram-storage-tests"
+          "$RUNNER_TEMP/xsenogram-storage-tests"
       - name: Build IPA
         run: |
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
@@ -65,6 +110,13 @@ jobs:
           find -L bazel-bin/Telegram -maxdepth 2 -name '*.ipa' -exec cp {} output/Xsenogram.ipa \;
           test -s output/Xsenogram.ipa
           shasum -a 256 output/Xsenogram.ipa > output/SHA256SUMS.txt
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ${{ runner.temp }}/bazel-cache
+            ${{ runner.temp }}/bazel-root
+          key: xsenogram-ios-intel-v1-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with:
           name: Xsenogram-iOS
