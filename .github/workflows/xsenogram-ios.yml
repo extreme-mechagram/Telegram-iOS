@@ -64,6 +64,8 @@ jobs:
           assert text.count(old)==1, 'Unexpected regular-auth RSA selection'
           text=text.replace(old,new)
           assert old not in text
+          text,n=re.subn(r'static NSArray<MTDatacenterAuthPublicKey \*> \*defaultPublicKeys\(bool isProduction\) \{.*?\n\}\n', '', text, count=1, flags=re.S)
+          assert n==1, 'Unused official-RSA fallback removal failed'
           auth.write_text(text)
           print('Regular auth and CDN both select the configured Xsenogram public key')
           cfg=Path('build-system/appstore-configuration.json')
