@@ -50,7 +50,7 @@ jobs:
           network.write_text(text.replace('177.3.213.27','31.77.129.33'))
           context=Path('submodules/MtProtoKit/Sources/MTContext.m')
           text=context.read_text()
-          pem='-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxF//0M0+/5PzgdNagTX+\nJ+dJgr75ZCTuiG8i4x7YwmJF+jiOGCjm7X7BLCaMc1+hOZYDL3+Gvle/AKykW1qo\nuaCJMVx/H+2l8LFXLelZ2PLawTb8A7BlTqWzL3db5BugMNWziL9TuhR8In1bwKY0\n7QVpR9in5zjAsAGLBk+mGt0DnVyMf1Xop2lLCFNmm0F4ykcAeaLCCIPbGWddliLY\n8xEEhI4GO2l1U3kZMwIOdOnAGJFtgUAoTe+FHR6F1s9adCVZB1teL/hf9R+WmekJ\nwygVz0MYEH7y6U49T45+/W7OF6X6g0W0j1uSSrsY4qN7twxbTad9zdGZ7ys+9v+P\nuQIDAQAB\n-----END PUBLIC KEY-----\n'
+          pem=Path('Tools/xsenogram/server-rsa-pkcs1.pub').read_text()
           key='NSString *serverPubKey = @'+json.dumps(pem)+';'
           text,n=re.subn(r'NSString \*serverPubKey = @.*?;',lambda _:key,text,count=1,flags=re.S)
           assert n==1
@@ -86,6 +86,10 @@ jobs:
           build.write_text(build.read_text().replace('<string>Telegram</string>','<string>Xsenogram</string>'))
           print('Xsenogram endpoint, RSA and application configuration applied')
           PY
+      - name: Verify RSA format accepted by the iOS encryption provider
+        run: |
+          openssl rsa -RSAPublicKey_in -in Tools/xsenogram/server-rsa-pkcs1.pub -noout -text > "$RUNNER_TEMP/xsenogram-rsa-public.txt"
+          test -s "$RUNNER_TEMP/xsenogram-rsa-public.txt"
       - name: Test standalone storage and preserve existing accounts
         run: |
           swiftc submodules/TelegramUI/Sources/XsenogramStorage.swift Tools/xsenogram/StorageTests/main.swift -o "$RUNNER_TEMP/xsenogram-storage-tests"
