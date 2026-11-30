@@ -57,6 +57,15 @@ jobs:
           text,n=re.subn(r'@"fingerprint": @\(0x[0-9a-fA-F]+LL\)', '@"fingerprint": @(0x9dbe5a4c45febeffULL)',text,count=1)
           assert n==1
           context.write_text(text)
+          auth=Path('submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m')
+          text=auth.read_text()
+          old='_publicKeys = defaultPublicKeys(!mtProto.context.isTestingEnvironment);'
+          new='_publicKeys = [self convertPublicKeysFromDictionaries:[mtProto.context publicKeysForDatacenterWithId:mtProto.datacenterId]];'
+          assert text.count(old)==1, 'Unexpected regular-auth RSA selection'
+          text=text.replace(old,new)
+          assert old not in text
+          auth.write_text(text)
+          print('Regular auth and CDN both select the configured Xsenogram public key')
           cfg=Path('build-system/appstore-configuration.json')
           data=json.loads(cfg.read_text())
           data.update(bundle_id='org.xsenogram.ios',api_id='6',api_hash='0'*32,is_internal_build='true',is_appstore_build='false',app_specific_url_scheme='xsenogram',enable_siri=False,enable_icloud=False)
