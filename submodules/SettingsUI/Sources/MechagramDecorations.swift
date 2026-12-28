@@ -8,7 +8,9 @@ import AppBundle
 public enum MechagramFrameArt {
     public static let all: [(id: String, title: String)] = [
         ("sakura", "Сакура"), ("dragon", "Дракон"), ("cosmos", "Космос"), ("royal", "Корона"), ("cyber", "Кибер-кот"),
-        ("ice", "Лёд"), ("demon", "Демон"), ("ocean", "Океан"), ("samurai", "Самурай")
+        ("ice", "Лёд"), ("demon", "Демон"), ("ocean", "Океан"), ("samurai", "Самурай"),
+        ("storm", "Гроза"), ("phoenix", "Феникс"), ("steampunk", "Стимпанк"), ("newyear", "Новый год"), ("halloween", "Хэллоуин"),
+        ("candy", "Сладости"), ("magic", "Магия"), ("egypt", "Египет"), ("kitsune", "Кицунэ")
     ]
     static let columns = 6
     static let rows = 5
