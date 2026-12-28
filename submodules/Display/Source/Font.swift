@@ -10,8 +10,14 @@ public struct Font {
         return (UserDefaults.standard.dictionary(forKey: "mechagram.font.files") as? [String: String] ?? [:]).keys.sorted()
     }
 
+    // Only the file name is trusted: iOS can move the app's container on an update.
+    // Older versions stored the absolute path; its last component is the same name.
+    private static func importedFontPath(_ stored: String) -> String? {
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("MechagramFonts", isDirectory: true).appendingPathComponent(URL(fileURLWithPath: stored).lastPathComponent).path
+    }
+
     public static func importedFont(name: String, size: CGFloat) -> UIFont? {
-        guard let path = (UserDefaults.standard.dictionary(forKey: "mechagram.font.files") as? [String: String])?[name], FileManager.default.fileExists(atPath: path) else { return nil }
+        guard let stored = (UserDefaults.standard.dictionary(forKey: "mechagram.font.files") as? [String: String])?[name], let path = self.importedFontPath(stored), FileManager.default.fileExists(atPath: path) else { return nil }
         self.importedFontLock.lock()
         if !self.registeredFontPaths.contains(path) {
             _ = CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: path) as CFURL, .process, nil)
@@ -19,6 +25,66 @@ public struct Font {
         }
         self.importedFontLock.unlock()
         return UIFont(name: name, size: size)
+    }
+
+    private static func fontWeight(_ font: UIFont) -> CGFloat {
+        let traits = CTFontCopyTraits(font as CTFont) as NSDictionary
+        return CGFloat((traits[kCTFontWeightTrait] as? NSNumber)?.doubleValue ?? 0.0)
+    }
+
+    /// The chosen imported face for regular text. For other weights: the weight axis of a variable font, else the
+    /// nearest imported face of the same family. A family imported as a single static face has only that one.
+    private static func importedFont(name: String, size: CGFloat, weight: Weight) -> UIFont? {
+        let files = UserDefaults.standard.dictionary(forKey: "mechagram.font.files") as? [String: String] ?? [:]
+        guard let stored = files[name] else { return nil }
+        let key = "imported_\(stored)_\(name)_\(files.count)_\(size)_\(weight.key)"
+        if let cached = self.cache.get(key) { return cached }
+        guard let base = self.importedFont(name: name, size: size) else { return nil }
+
+        var result = base
+        if weight.key != Weight.regular.key {
+            if let variable = self.variableFont(base, size: size, weight: weight) {
+                result = variable
+            } else {
+                let shape: UIFontDescriptor.SymbolicTraits = [.traitItalic, .traitCondensed, .traitExpanded]
+                let baseShape = base.fontDescriptor.symbolicTraits.intersection(shape)
+                let target = weight.weight.rawValue
+                var distance = abs(self.fontWeight(base) - target)
+                for other in files.keys.sorted() where other != name {
+                    guard let font = self.importedFont(name: other, size: size), font.familyName == base.familyName, font.fontDescriptor.symbolicTraits.intersection(shape) == baseShape else { continue }
+                    let otherDistance = abs(self.fontWeight(font) - target)
+                    if otherDistance < distance {
+                        distance = otherDistance
+                        result = font
+                    }
+                }
+            }
+        }
+        self.cache.set(result, key: key)
+        return result
+    }
+
+    private static func variableFont(_ font: UIFont, size: CGFloat, weight: Weight) -> UIFont? {
+        let weightAxis = 0x77676874 // 'wght'
+        guard let axes = CTFontCopyVariationAxes(font as CTFont) as? [[String: Any]],
+              let axis = axes.first(where: { ($0[kCTFontVariationAxisIdentifierKey as String] as? NSNumber)?.intValue == weightAxis }),
+              let minimum = (axis[kCTFontVariationAxisMinimumValueKey as String] as? NSNumber)?.doubleValue,
+              let maximum = (axis[kCTFontVariationAxisMaximumValueKey as String] as? NSNumber)?.doubleValue, minimum < maximum else { return nil }
+        let value: Double
+        switch weight {
+        case .regular: value = 400.0
+        case .thin: value = 100.0
+        case .light: value = 300.0
+        case .medium: value = 500.0
+        case .semibold: value = 600.0
+        case .bold: value = 700.0
+        case .heavy: value = 800.0
+        }
+        // The font's other axes keep their values.
+        var variation = (CTFontCopyVariation(font as CTFont) as? [NSNumber: NSNumber]) ?? [:]
+        variation[NSNumber(value: weightAxis)] = NSNumber(value: min(maximum, max(minimum, value)))
+        let descriptor = font.fontDescriptor.addingAttributes([UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): variation])
+        return UIFont(descriptor: descriptor, size: size)
     }
 
     public enum Design {
@@ -189,7 +255,7 @@ public struct Font {
     }
 
     public static func with(size: CGFloat, design: Design = .regular, weight: Weight = .regular, width: Width = .standard, traits: Traits = []) -> UIFont {
-        if design == .regular, let selected = UserDefaults.standard.string(forKey: "mechagram.visual.font.app"), selected.hasPrefix("custom:"), let font = self.importedFont(name: String(selected.dropFirst(7)), size: size) {
+        if design == .regular, let selected = UserDefaults.standard.string(forKey: "mechagram.visual.font.app"), selected.hasPrefix("custom:"), let font = self.importedFont(name: String(selected.dropFirst(7)), size: size, weight: weight) {
             if traits.contains(.italic), let descriptor = font.fontDescriptor.withSymbolicTraits(.traitItalic) { return UIFont(descriptor: descriptor, size: size) }
             return font
         }

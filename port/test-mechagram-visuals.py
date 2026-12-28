@@ -45,16 +45,31 @@ assert(MechagramVisualProfile.gramBalance(peerId: 200, defaults: defaults) == 42
 defaults.set(false, forKey: "mechagram.visualBalances")
 assert(MechagramVisualProfile.gramBalance(peerId: 200, defaults: defaults) == nil)
 assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == 7_500_000_000)
+var hidden = MechagramVisualProfile()
+hidden.enabled = false
+hidden.save(peerId: 100, defaults: defaults)
+assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == nil)
+defaults.set(true, forKey: "mechagram.visualBalances")
+assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == 42_000_000_001)
+defaults.set(false, forKey: "mechagram.visualBalances")
+hidden.enabled = true
+hidden.save(peerId: 100, defaults: defaults)
+assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == 7_500_000_000)
 defaults.removeObject(forKey: "mechagram.visual.gram.100")
 assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == nil)
 var wallpaper = MechagramVisualProfile()
 assert(!wallpaper.hasWallpaper)
 wallpaper.backgroundImage = "/local/wallpaper.jpg"
 assert(wallpaper.hasWallpaper)
+let expectedImage = MechagramVisualProfile.imageDirectory!.appendingPathComponent("wallpaper.jpg").path
+assert(wallpaper.backgroundImagePath == expectedImage)
+wallpaper.backgroundImage = "wallpaper.jpg"
+assert(wallpaper.backgroundImagePath == expectedImage)
 wallpaper.enabled = false
 assert(!wallpaper.hasWallpaper)
 wallpaper.enabled = true
 wallpaper.backgroundImage = ""
+assert(wallpaper.backgroundImagePath == nil)
 wallpaper.profileColor = "FF0000"
 assert(wallpaper.hasWallpaper)
 var profile = MechagramVisualProfile()
@@ -79,7 +94,7 @@ assert(MechagramVisualProfile.load(peerId: 100, defaults: defaults) == Mechagram
 defaults.set(Data("broken".utf8), forKey: "mechagram.visual.profile.v1.100")
 assert(MechagramVisualProfile.load(peerId: 100, defaults: defaults) == MechagramVisualProfile())
 defaults.removePersistentDomain(forName: name)
-print("Mechagram: 43 visual profile validation, isolation, persistence and reset assertions passed")
+print("Mechagram: 49 visual profile validation, isolation, persistence and reset assertions passed")
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"

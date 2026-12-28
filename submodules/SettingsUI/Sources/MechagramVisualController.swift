@@ -286,12 +286,12 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
                   let data = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.85) else { throw NSError(domain: "MechagramImage", code: 1) }
             let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("MechagramVisuals", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let previous = URL(fileURLWithPath: self.style.backgroundImage)
+            let previous = self.style.backgroundImagePath.map { URL(fileURLWithPath: $0) }
             let destination = directory.appendingPathComponent("profile-\(self.peerValue)-\(UUID().uuidString).jpg")
             try data.write(to: destination, options: .atomic)
-            self.style.backgroundImage = destination.path
+            self.style.backgroundImage = destination.lastPathComponent
             self.save()
-            if previous.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL && previous.lastPathComponent.hasPrefix("profile-\(self.peerValue)") { try? FileManager.default.removeItem(at: previous) }
+            if let previous, previous.lastPathComponent.hasPrefix("profile-\(self.peerValue)") { try? FileManager.default.removeItem(at: previous) }
         } catch {
             let alert = UIAlertController(title: "Не удалось открыть изображение", message: "Выберите JPG, PNG или HEIC размером до 20 МБ.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .default))
@@ -314,7 +314,7 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
             }
             var files = UserDefaults.standard.dictionary(forKey: "mechagram.font.files") as? [String: String] ?? [:]
             let names = descriptors.map { CTFontCopyPostScriptName(CTFontCreateWithFontDescriptor($0, 17, nil)) as String }
-            for name in names { files[name] = destination.path }
+            for name in names { files[name] = destination.lastPathComponent }
             UserDefaults.standard.set(files, forKey: "mechagram.font.files")
             guard let name = names.first, Font.importedFont(name: name, size: 17) != nil else { throw NSError(domain: "MechagramFont", code: 4) }
             self.table.reloadData()

@@ -38,8 +38,9 @@ final class MechagramProfileBackdropView: UIView {
 
     func update(style: MechagramVisualProfile) {
         self.isHidden = !style.enabled || (style.backgroundImage.isEmpty && style.profileColor.isEmpty)
-        if self.imagePath != style.backgroundImage {
-            self.imagePath = style.backgroundImage
+        let imagePath = style.backgroundImagePath ?? ""
+        if self.imagePath != imagePath {
+            self.imagePath = imagePath
             self.picture.image = self.imagePath.isEmpty ? nil : UIImage(contentsOfFile: self.imagePath)
         }
         let color = mechagramProfileColor(style.profileColor) ?? UIColor.black

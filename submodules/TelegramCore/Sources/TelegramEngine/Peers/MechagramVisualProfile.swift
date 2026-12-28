@@ -20,6 +20,17 @@ public struct MechagramVisualProfile: Codable, Equatable {
 
     public var hasWallpaper: Bool { return self.enabled && (!self.backgroundImage.isEmpty || !self.profileColor.isEmpty) }
 
+    public static var imageDirectory: URL? {
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("MechagramVisuals", isDirectory: true)
+    }
+
+    // iOS can move the app's container on an update, so only the file name is trusted.
+    // Older versions stored the absolute path; its last component is the same name.
+    public var backgroundImagePath: String? {
+        guard !self.backgroundImage.isEmpty else { return nil }
+        return MechagramVisualProfile.imageDirectory?.appendingPathComponent(URL(fileURLWithPath: self.backgroundImage).lastPathComponent).path
+    }
+
     public static func load(peerId: Int64, defaults: UserDefaults = .standard) -> MechagramVisualProfile {
         guard let data = defaults.data(forKey: "mechagram.visual.profile.v1.\(peerId)"), let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
         return value
@@ -56,7 +67,8 @@ public struct MechagramVisualProfile: Codable, Equatable {
     }
 
     public static func gramBalance(peerId: Int64, defaults: UserDefaults = .standard) -> Int64? {
-        if let value = defaults.string(forKey: "mechagram.visual.gram.\(peerId)"), let nanos = MechagramVisualProfile.gramNanos(value) { return nanos }
+        // The profile's own value goes with its styling; the shared visual balance has its own switch.
+        if MechagramVisualProfile.load(peerId: peerId, defaults: defaults).enabled, let value = defaults.string(forKey: "mechagram.visual.gram.\(peerId)"), let nanos = MechagramVisualProfile.gramNanos(value) { return nanos }
         guard defaults.bool(forKey: "mechagram.visualBalances"), let value = defaults.string(forKey: "mechagram.visualTON") else { return nil }
         return MechagramVisualProfile.gramNanos(value)
     }
