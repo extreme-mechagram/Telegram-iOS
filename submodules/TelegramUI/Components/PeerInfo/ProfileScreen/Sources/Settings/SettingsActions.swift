@@ -350,7 +350,7 @@ extension SettingsScreen {
         let context = self.context
         let _ = (activeAccountsAndPeers(context: context)
         |> take(1)
-        |> deliverOnMainQueue).startStandalone(next: { accountAndPeer, accountsAndPeers in
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] accountAndPeer, accountsAndPeers in
             let current = SettingsAccountKind(isPremium: accountAndPeer?.1.isPremium == true, isTest: context.account.testingEnvironment)
             let others = accountsAndPeers.map { SettingsAccountKind(isPremium: $0.1.isPremium, isTest: $0.0.account.testingEnvironment) }
             let limit = settingsAddAccountLimit(current: current, others: others)
@@ -367,8 +367,10 @@ extension SettingsScreen {
                 if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
                     navigationController.pushViewController(controller)
                 }
-            } else {
-                context.sharedContext.beginNewAuth(testingEnvironment: context.account.testingEnvironment)
+            } else if let self {
+                mechagramPresentServerMenu(from: self, completion: {
+                    context.sharedContext.beginNewAuth(testingEnvironment: context.account.testingEnvironment)
+                })
             }
         })
     }

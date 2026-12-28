@@ -5,7 +5,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 checks = {
-    "submodules/TelegramCore/Sources/Network/Network.swift": "7a8db1d8722fe803f8166be1643ecd48afd5f3d7",
+    "submodules/TelegramCore/Sources/Network/Network.swift": "1072269cd0ee38882a622b242619b814e9f570ed",
     "submodules/MtProtoKit/Sources/MTContext.m": "91d362c64f8a027c24cf38e7413621fda5d030e9",
     "submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m": "7684c21b790c9eee1799528bc94782a5877aad2d",
 }

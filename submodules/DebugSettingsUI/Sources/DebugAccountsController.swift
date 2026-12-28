@@ -75,8 +75,7 @@ private enum DebugAccountsControllerEntry: ItemListNodeEntry {
         let arguments = arguments as! DebugAccountsControllerArguments
         switch self {
             case let .record(_, record, current):
-                let activeServer = UserDefaults.standard.string(forKey: "mechagram.serverForAccount.\(record.id.int64)") ?? UserDefaults.standard.string(forKey: "mechagram.activeCustomServerName")
-                let serverSuffix = (activeServer != nil && !activeServer!.isEmpty) ? " · \(activeServer!)" : ""
+                let serverSuffix = MechagramServer.name(accountId: record.id).map { " · \($0)" } ?? ""
                 let title = "\(UInt64(bitPattern: record.id.int64))\(serverSuffix)"
                 return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: title, style: .left, checked: current, zeroSeparatorInsets: false, sectionId: self.section, action: {
                     arguments.switchAccount(record.id)

@@ -59,6 +59,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     var accountUpdated: ((UnauthorizedAccount) -> Void)?
     
     weak var confirmationController: PhoneConfirmationController?
+    private var mechagramServerObserver: NSObjectProtocol?
     
     private let termsDisposable = MetaDisposable()
     
@@ -104,6 +105,9 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     }
     
     deinit {
+        if let observer = self.mechagramServerObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.termsDisposable.dispose()
     }
     
@@ -177,7 +181,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             mechagramApplyCustomServer(network: account.network)
             strongSelf.accountUpdated?(account)
         }
-        NotificationCenter.default.addObserver(forName: Notification.Name("MechagramCustomServerChanged"), object: nil, queue: .main) { [weak self] _ in
+        self.mechagramServerObserver = NotificationCenter.default.addObserver(forName: Notification.Name("MechagramCustomServerChanged"), object: nil, queue: .main) { [weak self] _ in
             guard let strongSelf = self else { return }
             mechagramApplyCustomServer(network: strongSelf.network)
             if let account = strongSelf.account {

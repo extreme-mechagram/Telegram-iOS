@@ -15,14 +15,36 @@ I/c9Ylh22m6i8glsqa1DxgTDvVCdzjg2ZQIDAQAB
 -----END RSA PUBLIC KEY-----
 """
 
+// The key's bytes, whatever form it was pasted in: PKCS#1 or SPKI PEM, bare base64,
+// line breaks kept, escaped or lost (a single-line field drops them).
+func mechagramServerKeyDER(_ text: String) -> [UInt8]? {
+    var body = text.replacingOccurrences(of: "\\n", with: "\n")
+    if let begin = body.range(of: "PUBLIC KEY-----") { body = String(body[begin.upperBound...]) }
+    if let end = body.range(of: "-----END") { body = String(body[..<end.lowerBound]) }
+    guard let data = Data(base64Encoded: body.components(separatedBy: .whitespacesAndNewlines).joined()) else { return nil }
+    var bytes = [UInt8](data)
+    let header: [UInt8] = [0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x0f, 0x00]
+    if bytes.starts(with: header) { bytes.removeFirst(header.count) }
+    // RSA-2048 with a three-byte exponent, the only form MTRsa reads: SEQUENCE { INTEGER n, INTEGER e }.
+    guard bytes.count == 270, bytes.starts(with: [0x30, 0x82, 0x01, 0x0a, 0x02, 0x82, 0x01, 0x01, 0x00]), bytes[265] == 0x02, bytes[266] == 0x03 else { return nil }
+    return bytes
+}
+
+func mechagramNormalizedServerKey(_ text: String) -> String? {
+    guard let bytes = mechagramServerKeyDER(text) else { return nil }
+    let base64 = Array(Data(bytes).base64EncodedString())
+    let lines = stride(from: 0, to: base64.count, by: 64).map { String(base64[$0 ..< min($0 + 64, base64.count)]) }
+    return (["-----BEGIN RSA PUBLIC KEY-----"] + lines + ["-----END RSA PUBLIC KEY-----"]).joined(separator: "\n")
+}
+
 func mechagramCustomServerSelection(defaults: UserDefaults = .standard) -> [String: String] {
     let host = (defaults.string(forKey: "mechagram.customServer.ip") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     guard !host.isEmpty else { return [:] }
     let rawPort = (defaults.string(forKey: "mechagram.customServer.port") ?? "443").trimmingCharacters(in: .whitespacesAndNewlines)
     guard let port = UInt16(rawPort), port > 0 else { return [:] }
-    let rawRSA = (defaults.string(forKey: "mechagram.customServer.rsa") ?? "").replacingOccurrences(of: "\\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-    let rsa = rawRSA.isEmpty && host == mechagramDefaultCustomServerIP ? mechagramDefaultCustomServerRSA : rawRSA
-    guard rsa.contains("-----BEGIN "), rsa.contains("PUBLIC KEY-----"), rsa.contains("-----END ") else { return [:] }
+    let rawRSA = (defaults.string(forKey: "mechagram.customServer.rsa") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    // An empty key means the built-in one. It used to select the official servers silently.
+    guard let rsa = mechagramNormalizedServerKey(rawRSA.isEmpty ? mechagramDefaultCustomServerRSA : rawRSA) else { return [:] }
     return ["ip": host, "port": String(port), "rsa": rsa, "name": defaults.string(forKey: "mechagram.customServer.name") ?? "Custom Server"]
 }
 func mechagramServerAccountKey(_ id: AccountRecordId) -> String {
@@ -36,6 +58,67 @@ func mechagramBindServerSelection(accountId: AccountRecordId, defaults: UserDefa
     }
 }
 // MECHAGRAM_CUSTOM_SERVER_POLICY_END
+
+/// The server a new login uses. Accounts that are logged in keep the one they were created with.
+public struct MechagramServer {
+    public var name: String
+    /// An IP address: MTProto does not resolve names.
+    public var address: String
+    public var port: UInt16
+    /// Empty for the built-in key.
+    public var key: String
+
+    public init(name: String, address: String, port: UInt16, key: String) {
+        self.name = name
+        self.address = address
+        self.port = port
+        self.key = key
+    }
+
+    public static var saved: MechagramServer? {
+        let defaults = UserDefaults.standard
+        guard let address = defaults.string(forKey: "mechagram.customServer.ip"), !address.isEmpty else { return nil }
+        return MechagramServer(name: defaults.string(forKey: "mechagram.customServer.name") ?? "Свой сервер", address: address, port: UInt16(defaults.string(forKey: "mechagram.customServer.port") ?? "") ?? 443, key: defaults.string(forKey: "mechagram.customServer.rsa") ?? "")
+    }
+
+    public static func normalizedKey(_ text: String) -> String? {
+        return mechagramNormalizedServerKey(text)
+    }
+
+    /// The modulus and the exponent, for the key's fingerprint.
+    public var keyParts: (modulus: Data, exponent: Data)? {
+        guard let bytes = mechagramServerKeyDER(self.key.isEmpty ? mechagramDefaultCustomServerRSA : self.key) else { return nil }
+        return (Data(bytes[9 ..< 265]), Data(bytes[267 ..< 270]))
+    }
+
+    public func select() {
+        let defaults = UserDefaults.standard
+        defaults.set(self.name, forKey: "mechagram.customServer.name")
+        defaults.set(self.address, forKey: "mechagram.customServer.ip")
+        defaults.set(String(self.port), forKey: "mechagram.customServer.port")
+        if self.key.isEmpty {
+            defaults.removeObject(forKey: "mechagram.customServer.rsa")
+        } else {
+            defaults.set(self.key, forKey: "mechagram.customServer.rsa")
+        }
+        defaults.removeObject(forKey: "mechagram.activeCustomServerName")
+        NotificationCenter.default.post(name: Notification.Name("MechagramCustomServerChanged"), object: nil)
+    }
+
+    public static func selectOfficial() {
+        for key in ["name", "ip", "port", "rsa"] {
+            UserDefaults.standard.removeObject(forKey: "mechagram.customServer." + key)
+        }
+        UserDefaults.standard.removeObject(forKey: "mechagram.activeCustomServerName")
+        NotificationCenter.default.post(name: Notification.Name("MechagramCustomServerChanged"), object: nil)
+    }
+
+    /// The custom server an account is bound to; nil for the official ones.
+    public static func name(accountId: AccountRecordId) -> String? {
+        guard let binding = UserDefaults.standard.dictionary(forKey: mechagramServerAccountKey(accountId)) as? [String: String], binding["ip"] != nil else { return nil }
+        return binding["name"] ?? "Свой сервер"
+    }
+}
 
 func mechagramConfigureCustomServer(context: MTContext, configuration: [String: String]) {
     guard let host = configuration["ip"], let rawPort = configuration["port"], let port = UInt16(rawPort), port > 0, let rsa = configuration["rsa"] else {
