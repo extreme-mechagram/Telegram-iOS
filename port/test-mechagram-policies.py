@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 sections = [
     ("submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift", "MARKET_VISIBILITY"),
     ("submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift", "GIFT_CONFIRMATION"),
-    ("submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift", "RETENTION"),
+    ("submodules/TelegramCore/Sources/State/MechagramRetention.swift", "RETENTION"),
     ("submodules/TelegramCore/Sources/TelegramEngine/Payments/TelegramEnginePayments.swift", "DEMO"),
 ]
 source = "import Foundation\nimport Dispatch\n"
