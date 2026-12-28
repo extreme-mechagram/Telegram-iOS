@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import TelegramCore
+import SettingsUI
 
 func mechagramProfileColor(_ hex: String) -> UIColor? {
     guard let text = MechagramVisualProfile.normalizedColor(hex), let value = UInt32(text, radix: 16) else { return nil }
@@ -55,7 +56,28 @@ final class MechagramProfileBackdropView: UIView {
     }
 }
 
+final class MechagramHeaderBannerView: UIView {
+    private let banner = MechagramBannerView(frame: CGRect())
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        self.addSubview(self.banner)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(style: MechagramVisualProfile) {
+        self.isHidden = style.visibleBanner == nil
+        self.banner.update(style: style.visibleBanner, imagePath: style.bannerImagePath)
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        self.banner.frame = self.bounds
+    }
+}
+
 final class MechagramAvatarFrameView: UIView {
+    private let art = MechagramFrameArtView(frame: CGRect())
     private let outline = CAShapeLayer()
     private let beads = CAShapeLayer()
     private let charm = UILabel()
@@ -68,6 +90,7 @@ final class MechagramAvatarFrameView: UIView {
         self.layer.addSublayer(self.outline)
         self.layer.addSublayer(self.beads)
         self.outline.fillColor = UIColor.clear.cgColor
+        self.addSubview(self.art)
         self.addSubview(self.charm)
         for label in self.sparkles { self.addSubview(label) }
     }
@@ -79,6 +102,11 @@ final class MechagramAvatarFrameView: UIView {
             for label in self.sparkles { label.layer.removeAnimation(forKey: "mechagram.sparkle") }
             return
         }
+        self.art.frame = self.bounds
+        // This view is 6 points larger than the avatar on each side.
+        self.art.update(preset: style.framePreset, avatarSize: self.bounds.width - 12)
+        let isPainted = style.framePreset.hasPrefix("art:")
+        self.outline.isHidden = isPainted
         let color = mechagramProfileColor(style.frameColor) ?? UIColor.systemRed
         let rect = self.bounds.insetBy(dx: 3, dy: 3)
         let path: UIBezierPath

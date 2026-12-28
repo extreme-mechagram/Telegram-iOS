@@ -91,10 +91,27 @@ profile.save(peerId: 100, defaults: defaults)
 assert(!MechagramVisualProfile.load(peerId: 100, defaults: defaults).enabled)
 MechagramVisualProfile().save(peerId: 100, defaults: defaults)
 assert(MechagramVisualProfile.load(peerId: 100, defaults: defaults) == MechagramVisualProfile())
+// A profile saved before the banner existed keeps its settings.
+var legacy = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(MechagramVisualProfile())) as! [String: Any]
+legacy["framePreset"] = "gem"
+assert(legacy["bannerStyle"] == nil && legacy["bannerImage"] == nil)
+defaults.set(try! JSONSerialization.data(withJSONObject: legacy), forKey: "mechagram.visual.profile.v1.100")
+assert(MechagramVisualProfile.load(peerId: 100, defaults: defaults).framePreset == "gem")
+var banner = MechagramVisualProfile()
+assert(banner.visibleBanner == nil)
+banner.bannerStyle = "image"
+assert(banner.visibleBanner == nil)
+banner.bannerImage = "/old/container/banner-100-x.jpg"
+assert(banner.visibleBanner == "image" && banner.bannerImagePath!.hasSuffix("MechagramVisuals/banner-100-x.jpg"))
+banner.bannerStyle = "aurora"
+banner.save(peerId: 100, defaults: defaults)
+assert(MechagramVisualProfile.load(peerId: 100, defaults: defaults).visibleBanner == "aurora")
+banner.enabled = false
+assert(banner.visibleBanner == nil)
 defaults.set(Data("broken".utf8), forKey: "mechagram.visual.profile.v1.100")
 assert(MechagramVisualProfile.load(peerId: 100, defaults: defaults) == MechagramVisualProfile())
 defaults.removePersistentDomain(forName: name)
-print("Mechagram: 49 visual profile validation, isolation, persistence and reset assertions passed")
+print("Mechagram: 56 visual profile validation, isolation, persistence and reset assertions passed")
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"

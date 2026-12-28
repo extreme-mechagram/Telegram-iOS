@@ -136,7 +136,13 @@ extension SettingsScreen {
                 guard let self else {
                     return
                 }
-                context.sharedContext.pushPeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .myProfile, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil, source: self, push: { [weak self] controller in
+                var openedPeer = peer
+                var mode: PeerInfoControllerMode = .myProfile
+                if let mirror = mechagramMirrorPeer(accountPeerId: context.account.peerId), let mirrorPeer = await context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: mirror.id)).get() {
+                    openedPeer = mirrorPeer
+                    mode = .generic
+                }
+                context.sharedContext.pushPeerInfoController(context: context, updatedPresentationData: nil, peer: openedPeer, mode: mode, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil, source: self, push: { [weak self] controller in
                     self?.push(controller)
                 })
             }

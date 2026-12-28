@@ -15,6 +15,9 @@ public struct MechagramVisualProfile: Codable, Equatable {
     public var decoration = "✨"
     public var profileColor = ""
     public var backgroundImage = ""
+    // Optional, so that a profile saved before the banner existed still decodes.
+    public var bannerStyle: String?
+    public var bannerImage: String?
 
     public init() {}
 
@@ -29,6 +32,17 @@ public struct MechagramVisualProfile: Codable, Equatable {
     public var backgroundImagePath: String? {
         guard !self.backgroundImage.isEmpty else { return nil }
         return MechagramVisualProfile.imageDirectory?.appendingPathComponent(URL(fileURLWithPath: self.backgroundImage).lastPathComponent).path
+    }
+
+    public var bannerImagePath: String? {
+        guard let name = self.bannerImage, !name.isEmpty else { return nil }
+        return MechagramVisualProfile.imageDirectory?.appendingPathComponent(URL(fileURLWithPath: name).lastPathComponent).path
+    }
+
+    /// The banner the header shows: a preset, "image" with its file, or nil.
+    public var visibleBanner: String? {
+        guard self.enabled, let style = self.bannerStyle, !style.isEmpty else { return nil }
+        return style == "image" && self.bannerImagePath == nil ? nil : style
     }
 
     public static func load(peerId: Int64, defaults: UserDefaults = .standard) -> MechagramVisualProfile {
@@ -97,8 +111,31 @@ public func mechagramVisualProfilePeer(_ peer: EnginePeer) -> EnginePeer {
     if let username = MechagramVisualProfile.normalizedUsername(style.collectibleUsername) {
         result = result.withUpdatedUsername(username).withUpdatedUsernames([TelegramPeerUsername(flags: [.isActive], username: username)])
     }
+    // The header draws its text for a coloured cover only when the peer has a profile colour.
+    if style.visibleBanner != nil && result.profileColor == nil { result = result.withUpdatedProfileColor(.blue) }
     if style.verified { result = result.withUpdatedFlags(result.flags.union(.isVerified)) }
     return .user(result)
+}
+
+/// Whose profile "My Profile" opens, on this device only. The peer is opened for real, so its name, photo, gifts and
+/// music are its own; nothing about the account changes.
+public func mechagramMirrorPeer(accountPeerId: PeerId) -> (id: PeerId, name: String)? {
+    let defaults = UserDefaults.standard
+    let key = "mechagram.visual.mirror.\(accountPeerId.toInt64())"
+    guard let value = defaults.object(forKey: key) as? NSNumber else { return nil }
+    return (PeerId(value.int64Value), defaults.string(forKey: key + ".name") ?? "")
+}
+
+public func mechagramSetMirrorPeer(accountPeerId: PeerId, peer: (id: PeerId, name: String)?) {
+    let defaults = UserDefaults.standard
+    let key = "mechagram.visual.mirror.\(accountPeerId.toInt64())"
+    if let peer {
+        defaults.set(NSNumber(value: peer.id.toInt64()), forKey: key)
+        defaults.set(peer.name, forKey: key + ".name")
+    } else {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: key + ".name")
+    }
 }
 
 public func mechagramVisualGramBalance(peerId: PeerId) -> Int64? {

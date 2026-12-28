@@ -130,6 +130,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     let editingContentNode: PeerInfoHeaderEditingContentNode
     let avatarOverlayNode: PeerInfoEditingAvatarOverlayNode
     private let mechagramFrame = MechagramAvatarFrameView()
+    private let mechagramBanner = MechagramHeaderBannerView()
 
     let titleNodeContainer: ASDisplayNode
     let titleNodeRawContainer: ASDisplayNode
@@ -703,7 +704,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         } else {
             currentWalletBalance = nil
         }
-        let musicHeight: CGFloat = hasBackground || self.isAvatarExpanded ? 24.0 : 16.0
+        let musicHeight: CGFloat = MechagramMusicCardComponent.height
         let bottomInset: CGFloat = currentSavedMusic != nil ? musicHeight : 0.0
         let balanceInset: CGFloat = currentWalletBalance != nil ? 32.0 : 0.0
         
@@ -2543,6 +2544,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
         }
         
+        let mechagramBannerFrame = CGRect(origin: CGPoint(x: 0.0, y: bannerFrame.height - backgroundCoverSize.height), size: backgroundCoverSize)
+        self.backgroundBannerView.addSubview(self.mechagramBanner)
+        if additive {
+            transition.updateFrameAdditive(view: self.mechagramBanner, frame: mechagramBannerFrame)
+        } else {
+            transition.updateFrame(view: self.mechagramBanner, frame: mechagramBannerFrame)
+        }
+        self.mechagramBanner.update(style: visualStyle)
+        
         if let profileGiftsContext, let peer {
             let giftsCoverSize = self.giftsCover.update(
                 transition: ComponentTransition(transition),
@@ -2735,37 +2745,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
 
         if currentSavedMusic != nil {
-            var musicTransition = transition
-            if hasBackground || self.isAvatarExpanded {
-                if self.musicBackground == nil {
-                    musicTransition = .immediate
-                }
-                let musicBackground = self.musicBackground ?? {
-                    let musicBackground = UIView()
-                    musicBackground.backgroundColor = .white
-                    self.buttonsMaskView.addSubview(musicBackground)
-                    self.musicBackground = musicBackground
-                    if transition.isAnimated {
-                        musicBackground.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
-                    }
-                    return musicBackground
-                }()
-                musicTransition.updateFrame(view: musicBackground, frame: CGRect(origin: CGPoint(x: 0.0, y: backgroundHeight - 24.0 - buttonRightOrigin.y), size: CGSize(width: backgroundFrame.width, height: 24.0)))
-
-                musicTransition.updateAlpha(layer: musicBackground.layer, alpha: 1.0)
-            } else if let musicBackground = self.musicBackground {
-                self.musicBackground = nil
-                if transition.isAnimated {
-                    musicBackground.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { _ in
-                        musicBackground.removeFromSuperview()
-                    })
-                } else {
-                    musicBackground.removeFromSuperview()
-                }
-            }
-
+            let musicTransition = transition
             let isOverlay = self.isAvatarExpanded || hasBackground
-            let stripSecondaryColor = hasCoverColor ? navigationContentsSecondaryColor.mixedWith(.white, alpha: 0.45) : navigationContentsSecondaryColor
             let musicBandWidth = max(0.0, backgroundFrame.width - stripLeft - stripRight)
             if let currentSavedMusic {
                 var artist = presentationData.strings.MediaPlayer_UnknownArtist
@@ -2791,45 +2772,25 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                     return componentView
                 }()
 
-                let musicString = NSMutableAttributedString()
-                // Keep music inside the profile band, including when a side strip is visible.
-                musicString.append(NSAttributedString(string: track ?? "", font: Font.semibold(12.0), textColor: isOverlay ? .white : presentationData.theme.list.itemAccentColor))
-                let artistSeparatorIndex = musicString.length
-                musicString.append(NSAttributedString(string: " \(artist)", font: Font.regular(12.0), textColor: stripSecondaryColor))
-                musicString.addAttribute(.kern, value: CGFloat(2.0), range: NSRange(location: artistSeparatorIndex, length: 1))
-
                 let musicSize = music.update(
                     transition: .immediate,
-                    component: AnyComponent(
-                        PlainButtonComponent(
-                            content: AnyComponent(
-                                HStack([
-                                    AnyComponentWithIdentity(
-                                        id: "icon",
-                                        component: AnyComponent(BundleIconComponent(name: "Media Editor/SmallAudio", tintColor: isOverlay ? .white : presentationData.theme.list.itemAccentColor))
-                                    ),
-                                    AnyComponentWithIdentity(
-                                        id: "label",
-                                        component: AnyComponent(MarqueeComponent(attributedText: musicString, maxWidth: max(1.0, musicBandWidth - 96.0)))
-                                    ),
-                                    AnyComponentWithIdentity(
-                                        id: "arrow",
-                                        component: AnyComponent(BundleIconComponent(name: "Item List/InlineTextRightArrow", tintColor: stripSecondaryColor))
-                                    )
-                                ], spacing: 4.0)
-                            ),
-                            minSize: CGSize(width: musicBandWidth, height: musicHeight),
-                            action: { [weak self] in
-                                self?.displaySavedMusic?()
-                            },
-                            // Its shown text; nothing while the track's title is still loading.
-                            accessibility: ComponentAccessibility(label: musicString.string.trimmingCharacters(in: .whitespacesAndNewlines), isHidden: musicString.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        )
-                    ),
+                    component: AnyComponent(MechagramMusicCardComponent(
+                        context: self.context,
+                        file: currentSavedMusic,
+                        title: track ?? "",
+                        artist: artist,
+                        backgroundColor: isOverlay ? UIColor(white: 0.0, alpha: 0.24) : presentationData.theme.list.itemBlocksBackgroundColor,
+                        primaryColor: isOverlay ? .white : presentationData.theme.list.itemPrimaryTextColor,
+                        secondaryColor: isOverlay ? UIColor(white: 1.0, alpha: 0.7) : presentationData.theme.list.itemSecondaryTextColor,
+                        accentColor: isOverlay ? .white : presentationData.theme.list.itemAccentColor,
+                        action: { [weak self] in
+                            self?.displaySavedMusic?()
+                        }
+                    )),
                     environment: {},
                     containerSize: CGSize(width: musicBandWidth, height: musicHeight)
                 )
-                let musicFrame = CGRect(origin: CGPoint(x: stripLeft, y: (apparentBackgroundHeight - backgroundHeight) + backgroundHeight - musicHeight - (hasBackground || self.isAvatarExpanded ? 0.0 : 4.0) + 1.0 - UIScreenPixel), size: musicSize)
+                let musicFrame = CGRect(origin: CGPoint(x: stripLeft, y: apparentBackgroundHeight - musicHeight), size: musicSize)
                 if let musicView = music.view {
                     self.regularContentNode.accessibilityTrailingView = musicView
                     if musicView.superview == nil {
@@ -2890,7 +2851,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         
         let showWallpaper = visualStyle.hasWallpaper && !self.isAvatarExpanded
-        self.backgroundBannerView.isHidden = showWallpaper
+        // A banner goes over the wallpaper, like any cover.
+        self.backgroundBannerView.isHidden = showWallpaper && visualStyle.visibleBanner == nil
         self.giftsCover.view?.isHidden = showWallpaper
         return resolvedHeight
     }

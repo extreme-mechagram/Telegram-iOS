@@ -4,6 +4,7 @@ import AsyncDisplayKit
 import Display
 import AccountContext
 import TelegramCore
+import LocalizedPeerData
 import TelegramPresentationData
 import TelegramUIPreferences
 import SwiftSignalKit
@@ -23,6 +24,10 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
     private var applyingColor: ((String) -> Void)?
     private var peerValue: Int64 { return self.context.account.peerId.toInt64() }
     private var importingFont = false
+    private var importingBanner = false
+    private let resolveDisposable = MetaDisposable()
+    private let peerDisposable = MetaDisposable()
+    private var ownPeer: EnginePeer?
     private var fontNames: [String] { return ["Системный", "Скруглённый", "С засечками", "Моноширинный"] + Font.importedFontNames }
     private var fontValues: [String] { return ["system", "rounded", "serif", "monospace"] + Font.importedFontNames.map { "custom:" + $0 } }
 
@@ -38,10 +43,18 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
             if self.isViewLoaded { self.displayNode.backgroundColor = data.theme.list.blocksBackgroundColor }
             self.table.reloadData()
         }))
+        self.peerDisposable.set((context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+        |> deliverOnMainQueue).start(next: { [weak self] peer in
+            self?.ownPeer = peer
+        }))
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { self.presentationDisposable.dispose() }
+    deinit {
+        self.presentationDisposable.dispose()
+        self.resolveDisposable.dispose()
+        self.peerDisposable.dispose()
+    }
 
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
@@ -67,13 +80,14 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
         self.table.reloadData()
     }
 
-    func numberOfSections(in tableView: UITableView) -> Int { return 5 }
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return [4, 4, 5, 3, 4][section] }
-    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { return ["Приложение", "Мой профиль", "Аватар и фон", "Ник и украшения", "Рейтинг и Gram"][section] }
+    func numberOfSections(in tableView: UITableView) -> Int { return 6 }
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return [4, 4, 6, 3, 4, 1][section] }
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { return ["Приложение", "Мой профиль", "Аватар и фон", "Ник и украшения", "Рейтинг и Gram", "Чужой профиль"][section] }
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == 0 { return "Цвет применяется средствами Telegram. После смены общего шрифта перезапустите приложение, чтобы обновить все экраны." }
         if section == 1 { return "Номер +888, NFT-юзернейм и галочка меняют оформление профиля на этом устройстве. Они не меняют номер входа, владение Fragment или статус верификации Telegram." }
         if section == 2 { return "Обои заполняют весь экран профиля. Изображение можно выбрать из Файлов. Удерживайте строку с цветом, чтобы сбросить его. Параметры профиля сохраняются отдельно для каждого аккаунта." }
+        if section == 5 { return "Вместо своего профиля в настройках будет открываться выбранный: с его фото, подарками, музыкой и каналом. Это видите только вы, ваш настоящий профиль не меняется." }
         if section == 4 { return "Рейтинг и баланс Gram меняются на этом устройстве. Для возврата реального значения нажмите «Убрать»." }
         return nil
     }
@@ -107,7 +121,7 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
         cell.textLabel?.font = Font.regular(17)
         cell.detailTextLabel?.font = Font.regular(15)
         cell.accessoryType = .disclosureIndicator
-        let titles = [["Цвет приложения", "Светлая / тёмная тема", "Шрифт приложения", "Фон чатов и оформление"], ["Показывать оформление профиля", "Анонимный номер +888", "NFT-юзернейм", "Галочка в профиле"], ["Рамка аватара", "Форма рамки", "Цвет рамки", "Цвет фона профиля", "Обои профиля"], ["Шрифт ника", "Декоративный значок", "Импортировать TTF / OTF"], ["Уровень рейтинга", "Баллы рейтинга", "Баллы следующего уровня", "Баланс Gram"]]
+        let titles = [["Цвет приложения", "Светлая / тёмная тема", "Шрифт приложения", "Фон чатов и оформление"], ["Показывать оформление профиля", "Анонимный номер +888", "NFT-юзернейм", "Галочка в профиле"], ["Рамка аватара", "Форма рамки", "Цвет рамки", "Цвет фона профиля", "Обои профиля", "Баннер профиля"], ["Шрифт ника", "Декоративный значок", "Импортировать TTF / OTF"], ["Уровень рейтинга", "Баллы рейтинга", "Баллы следующего уровня", "Баланс Gram"], ["Показывать профиль"]]
         cell.textLabel?.text = titles[indexPath.section][indexPath.row]
         if indexPath.section == 1 && (indexPath.row == 0 || indexPath.row == 3) {
             let control = UISwitch()
@@ -122,11 +136,13 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
         case (0, 2): cell.detailTextLabel?.text = self.fontName(UserDefaults.standard.string(forKey: "mechagram.visual.font.app") ?? "system")
         case (1, 1): cell.detailTextLabel?.text = self.style.anonymousPhone.isEmpty ? "Не задан" : "+" + self.style.anonymousPhone
         case (1, 2): cell.detailTextLabel?.text = self.style.collectibleUsername.isEmpty ? "Не задан" : "@" + self.style.collectibleUsername
-        case (2, 0): cell.detailTextLabel?.text = ["none": "Нет", "ring": "Обод", "beads": "Бусины", "gem": "Камень", "sparks": "Искры"][self.style.framePreset]
+        case (2, 0): cell.detailTextLabel?.text = ["none": "Нет", "ring": "Обод", "beads": "Бусины", "gem": "Камень", "sparks": "Искры"][self.style.framePreset] ?? MechagramFrameArt.title(preset: self.style.framePreset)
         case (2, 1): cell.detailTextLabel?.text = ["circle": "Круг", "rounded": "Скруглённый", "square": "Квадрат", "hex": "Шестиугольник"][self.style.frameShape]
         case (2, 2): cell.detailTextLabel?.text = "#" + self.style.frameColor
         case (2, 3): cell.detailTextLabel?.text = self.style.profileColor.isEmpty ? "Стандартный" : "#" + self.style.profileColor
         case (2, 4): cell.detailTextLabel?.text = self.style.backgroundImage.isEmpty ? "Выбрать" : "Выбрано"
+        case (2, 5): cell.detailTextLabel?.text = MechagramBanner.title(style: self.style.visibleBanner) ?? "Нет"
+        case (5, 0): cell.detailTextLabel?.text = mechagramMirrorPeer(accountPeerId: self.context.account.peerId)?.name ?? "Мой"
         case (3, 0): cell.detailTextLabel?.text = self.fontName(self.style.nicknameFont)
         case (3, 1): cell.detailTextLabel?.text = self.style.decoration
         case (4, _): cell.detailTextLabel?.text = UserDefaults.standard.string(forKey: self.numericKey(indexPath.row)) ?? "Реальный"
@@ -203,19 +219,37 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
         case (0, 3): self.push(themeSettingsController(context: self.context))
         case (1, 1): self.edit("Анонимный номер", value: self.style.anonymousPhone, placeholder: "+888 и от 7 до 15 цифр", validate: MechagramVisualProfile.normalizedPhone) { [weak self] value in self?.style.anonymousPhone = value; self?.save() }
         case (1, 2): self.edit("NFT-юзернейм", value: self.style.collectibleUsername, placeholder: "От 1 до 32 латинских букв, цифр и _; первая — буква", validate: MechagramVisualProfile.normalizedUsername) { [weak self] value in self?.style.collectibleUsername = value; self?.save() }
-        case (2, 0): self.choices("Рамка", values: ["Нет", "Обод", "Бусины", "Камень", "Искры"]) { [weak self] index in self?.style.framePreset = ["none", "ring", "beads", "gem", "sparks"][index]; self?.save() }
+        case (2, 0): self.choices("Рамка", values: ["Анимированные рамки…", "Обод", "Бусины", "Камень", "Искры", "Нет"]) { [weak self] index in
+            guard let self else { return }
+            if index == 0 {
+                self.push(MechagramDecorationPicker(context: self.context, kind: .frames, peer: self.ownPeer, selected: self.style.framePreset == "none" ? "" : self.style.framePreset, apply: { [weak self] value in
+                    self?.style.framePreset = value.isEmpty ? "none" : value
+                    self?.save()
+                }))
+                return
+            }
+            self.style.framePreset = ["", "ring", "beads", "gem", "sparks", "none"][index]
+            self.save()
+        }
+        case (2, 5):
+            self.push(MechagramDecorationPicker(context: self.context, kind: .banners, peer: nil, selected: self.style.visibleBanner ?? "", apply: { [weak self] value in
+                guard let self else { return }
+                if value == "image" {
+                    // After the grid has gone, so that the file picker has a screen to come up on.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.pickImage(banner: true) }
+                } else {
+                    self.style.bannerStyle = value.isEmpty ? nil : value
+                    self.save()
+                }
+            }))
+        case (5, 0): self.chooseMirror()
         case (2, 1): self.choices("Форма рамки", values: ["Круг", "Скруглённый", "Квадрат", "Шестиугольник"]) { [weak self] index in self?.style.frameShape = ["circle", "rounded", "square", "hex"][index]; self?.save() }
         case (2, 2): self.pickColor("Цвет рамки", value: self.style.frameColor) { [weak self] value in self?.style.frameColor = value; self?.save() }
         case (2, 3): self.pickColor("Цвет фона профиля", value: self.style.profileColor) { [weak self] value in self?.style.profileColor = value; self?.save() }
         case (2, 4): self.choices("Фон профиля", values: ["Выбрать изображение из Файлов", "Убрать изображение"]) { [weak self] index in
             guard let self else { return }
             if index == 1 { self.style.backgroundImage = ""; self.save(); return }
-            self.importingFont = false
-            let picker: UIDocumentPickerViewController
-            if #available(iOS 14.0, *) { picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true) }
-            else { picker = UIDocumentPickerViewController(documentTypes: ["public.image"], in: .import) }
-            picker.delegate = self
-            self.show(picker)
+            self.pickImage(banner: false)
         }
         case (3, 0): self.choices("Шрифт ника", values: self.fontNames) { [weak self] index in guard let self else { return }; self.style.nicknameFont = self.fontValues[index]; self.save() }
         case (3, 1): self.edit("Украшение аватара", value: self.style.decoration, placeholder: "До 4 символов, например 🎀 или 💎", validate: { $0.count <= 4 ? $0 : nil }) { [weak self] value in self?.style.decoration = value; self?.save() }
@@ -254,6 +288,56 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
         })
     }
 
+    private func pickImage(banner: Bool) {
+        self.importingFont = false
+        self.importingBanner = banner
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
+        picker.delegate = self
+        self.show(picker)
+    }
+
+    private func chooseMirror() {
+        self.choices("Чей профиль показывать?", values: ["Найти по @username", "Выбрать из чатов и контактов", "Мой настоящий профиль"]) { [weak self] index in
+            guard let self else { return }
+            switch index {
+            case 0:
+                self.edit("Чужой профиль", value: "", placeholder: "Например, durov", validate: MechagramVisualProfile.normalizedUsername) { [weak self] name in
+                    if name.isEmpty { self?.setMirror(nil) } else { self?.resolveMirror(name) }
+                }
+            case 1:
+                let controller = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, filter: [.excludeSecretChats, .excludeSavedMessages, .doNotSearchMessages], title: "Чей профиль показывать?"))
+                controller.peerSelected = { [weak self, weak controller] peer, _ in
+                    controller?.dismiss()
+                    self?.setMirror(peer)
+                }
+                self.push(controller)
+            default:
+                self.setMirror(nil)
+            }
+        }
+    }
+
+    private func resolveMirror(_ name: String) {
+        self.resolveDisposable.set((self.context.engine.peers.resolvePeerByName(name: name, referrer: nil)
+        |> deliverOnMainQueue).start(next: { [weak self] result in
+            guard let self, case let .result(peer) = result else { return }
+            if let peer {
+                self.setMirror(peer)
+            } else {
+                let alert = UIAlertController(title: "Профиль не найден", message: "Проверьте имя @\(name) и интернет.", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.show(alert)
+            }
+        }))
+    }
+
+    private func setMirror(_ peer: EnginePeer?) {
+        mechagramSetMirrorPeer(accountPeerId: self.context.account.peerId, peer: peer.flatMap { peer in
+            return peer.id == self.context.account.peerId ? nil : (id: peer.id, name: peer.compactDisplayTitle)
+        })
+        self.table.reloadData()
+    }
+
     private func applyAccent(_ value: String) {
         UserDefaults.standard.set(value, forKey: "mechagram.visual.accent")
         let rgb = UInt32(value, radix: 16)
@@ -286,12 +370,19 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
                   let data = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.85) else { throw NSError(domain: "MechagramImage", code: 1) }
             let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("MechagramVisuals", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let previous = self.style.backgroundImagePath.map { URL(fileURLWithPath: $0) }
-            let destination = directory.appendingPathComponent("profile-\(self.peerValue)-\(UUID().uuidString).jpg")
+            let banner = self.importingBanner
+            let prefix = (banner ? "banner-" : "profile-") + String(self.peerValue)
+            let previous = (banner ? self.style.bannerImagePath : self.style.backgroundImagePath).map { URL(fileURLWithPath: $0) }
+            let destination = directory.appendingPathComponent("\(prefix)-\(UUID().uuidString).jpg")
             try data.write(to: destination, options: .atomic)
-            self.style.backgroundImage = destination.lastPathComponent
+            if banner {
+                self.style.bannerImage = destination.lastPathComponent
+                self.style.bannerStyle = "image"
+            } else {
+                self.style.backgroundImage = destination.lastPathComponent
+            }
             self.save()
-            if let previous, previous.lastPathComponent.hasPrefix("profile-\(self.peerValue)") { try? FileManager.default.removeItem(at: previous) }
+            if let previous, previous.lastPathComponent.hasPrefix(prefix) { try? FileManager.default.removeItem(at: previous) }
         } catch {
             let alert = UIAlertController(title: "Не удалось открыть изображение", message: "Выберите JPG, PNG или HEIC размером до 20 МБ.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .default))
@@ -334,7 +425,7 @@ private final class MechagramVisualController: ViewController, UITableViewDataSo
     @objc private func resetProfile() {
         let sheet = UIAlertController(title: "Сбросить оформление?", message: "Будут убраны локальный номер, юзернейм, галочка, рамка и фон этого аккаунта. Общий шрифт, цвет и тема Telegram останутся выбранными.", preferredStyle: .alert)
         sheet.addAction(UIAlertAction(title: "Отмена", style: .cancel))
-        sheet.addAction(UIAlertAction(title: "Сбросить", style: .destructive, handler: { [weak self] _ in guard let self else { return }; self.style = MechagramVisualProfile(); for row in 0..<4 { UserDefaults.standard.removeObject(forKey: self.numericKey(row)) }; self.save() }))
+        sheet.addAction(UIAlertAction(title: "Сбросить", style: .destructive, handler: { [weak self] _ in guard let self else { return }; self.style = MechagramVisualProfile(); mechagramSetMirrorPeer(accountPeerId: self.context.account.peerId, peer: nil); for row in 0..<4 { UserDefaults.standard.removeObject(forKey: self.numericKey(row)) }; self.save() }))
         self.show(sheet)
     }
 }

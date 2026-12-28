@@ -128,6 +128,7 @@ swift_library(
         "//submodules/TranslateUI",
         "//submodules/UndoUI",
         "//submodules/MediaPlayer:UniversalMediaPlayer",
+        "//submodules/MusicAlbumArtResources",
         "//submodules/WebUI",
         "//submodules/WalletContext",
         "//submodules/TelegramUI/Components/Wallet/WalletSendScreen",
