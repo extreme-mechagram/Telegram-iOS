@@ -92,7 +92,7 @@ final class MechagramDecorationPicker: ViewController, UICollectionViewDataSourc
         if self.kind == .banners && id == "image" {
             // The picture is chosen in the settings screen, which stores it.
             self.apply(id)
-            (self.navigationController as? NavigationController)?.popViewController(animated: true)
+            let _ = (self.navigationController as? NavigationController)?.popViewController(animated: true)
             return
         }
         self.selected = id
