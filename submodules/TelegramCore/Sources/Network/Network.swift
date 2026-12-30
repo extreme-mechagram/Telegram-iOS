@@ -754,7 +754,9 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             
             var rustDisabledReason = networkEngineRustDisabledReason(appConfiguration: appConfiguration, engineState: networkEngine.state, appVersion: arguments.appVersion, timestamp: Int32(Date().timeIntervalSince1970))
             // MECHAGRAM_NETWORK_ENGINE_BEGIN
-            if context.mechagramCustomAddressSet != nil { rustDisabledReason = "mechagram-custom-server" }
+            // The Rust engine takes its RSA keys when it is created, and a login (no phone number yet) picks its server
+            // later: it would go on with the official keys and never connect. MtProtoKit reads the key per handshake.
+            if context.mechagramCustomAddressSet != nil || phoneNumber == nil { rustDisabledReason = "mechagram-custom-server" }
             // MECHAGRAM_NETWORK_ENGINE_END
             #if os(macOS)
             if rustDisabledReason == nil {

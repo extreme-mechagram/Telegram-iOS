@@ -4,6 +4,13 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+
+# A login must run on MtProtoKit: the Rust engine keeps the keys of the server selected when it was created.
+network = (root / "submodules/TelegramCore/Sources/Network/Network.swift").read_text(encoding="utf-8")
+assert "if context.mechagramCustomAddressSet != nil || phoneNumber == nil { rustDisabledReason =" in network
+# A code that has to be paid for must not leave the login spinning forever.
+authorization = (root / "submodules/TelegramCore/Sources/Authorization.swift").read_text(encoding="utf-8")
+assert "case .sentCodePaymentRequired:\n" not in authorization
 source = r'''
 import Foundation
 import Dispatch
