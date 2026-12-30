@@ -258,7 +258,9 @@ public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccount
                 return .fail(.generic(info: (Int(error.errorCode), error.errorDescription)))
             }
         }
-        |> timeout(20.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.timeout))
+        // The server may ask for a verification push first. A re-signed app never gets it and answers after 15 seconds, so
+        // the official servers need more than the usual 20.
+        |> timeout(account.network.context.mechagramCustomAddressSet != nil ? 20.0 : 45.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.timeout))
         
         return codeAndAccount
         |> mapToSignal { result, account -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> in
@@ -294,7 +296,7 @@ public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccount
                             }
                             |> filter { $0 != nil }
                             |> take(1)
-                            |> timeout(Double(pushTimeout ?? 15), queue: .mainQueue(), alternate: .single(nil))
+                            |> timeout(Double(min(pushTimeout ?? 15, 15)), queue: .mainQueue(), alternate: .single(nil))
                             |> castError(AuthorizationCodeRequestError.self)
                             |> mapToSignal { firebaseSecret -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> in
                                 guard let firebaseSecret = firebaseSecret else {
@@ -400,6 +402,8 @@ public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccount
             }
             |> switchToLatest
         }
+        // The steps after the first answer have no limit of their own: say so instead of loading forever.
+        |> timeout(90.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.generic(info: (0, "LOGIN_CODE_NOT_SENT"))))
     }
 }
 

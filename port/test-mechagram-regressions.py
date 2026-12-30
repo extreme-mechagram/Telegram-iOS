@@ -11,6 +11,7 @@ assert "if context.mechagramCustomAddressSet != nil || phoneNumber == nil { rust
 # A code that has to be paid for must not leave the login spinning forever.
 authorization = (root / "submodules/TelegramCore/Sources/Authorization.swift").read_text(encoding="utf-8")
 assert "case .sentCodePaymentRequired:\n" not in authorization
+assert "LOGIN_CODE_NOT_SENT" in authorization
 source = r'''
 import Foundation
 import Dispatch
