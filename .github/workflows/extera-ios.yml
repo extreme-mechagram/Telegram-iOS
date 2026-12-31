@@ -4,6 +4,10 @@ on:
   push:
     branches: [codex/extera-ios-port]
   workflow_dispatch:
+    inputs:
+      attempt:
+        description: 'Set by the automatic retry; leave as it is'
+        default: '1'
 
 permissions:
   contents: read
@@ -100,3 +104,38 @@ jobs:
         with:
           path: ${{ runner.temp }}/extera-disk-cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # GitHub sometimes gives no Mac: the job ends without a single step. Start the build again then, up to 20 times in a
+  # row. A failed build, a cancelled one or a newer one is left alone.
+  retry:
+    needs: ipa
+    if: always() && needs.ipa.result != 'success' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ATTEMPT: ${{ inputs.attempt }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - name: Start again when no Mac was given
+        shell: bash
+        run: |
+          set -euo pipefail
+          job="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[] | select(.name == "ipa") | .id')"
+          notes="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
+          if ! grep -q 'not acquired by Runner' <<< "$notes"; then
+            echo "The build got a Mac or was cancelled: nothing to retry."
+            exit 0
+          fi
+          if ! [[ "$ATTEMPT" =~ ^[0-9]+$ ]] || (( 10#$ATTEMPT >= 20 )); then
+            echo "::warning::No Mac after $ATTEMPT attempts, giving up."
+            exit 0
+          fi
+          next=$(( 10#$ATTEMPT + 1 ))
+          echo "No Mac was given, attempt $next of 20 starts in 5 minutes."
+          sleep 300
+          gh workflow run extera-ios.yml --ref "$BRANCH" -f attempt="$next"
