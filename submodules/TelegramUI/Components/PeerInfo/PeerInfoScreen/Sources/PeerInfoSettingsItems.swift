@@ -15,10 +15,12 @@ import PeerNameColorItem
 import WalletContext
 import NewsFeedSupport
 import PeerInfoData
+import SettingsUI
 
 enum SettingsSection: Int, CaseIterable {
     case edit
     case phone
+    case visualgram
     case accounts
     case myProfile
     case wallet
@@ -157,7 +159,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         
         if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable {
             let balanceText: NSAttributedString
-            if let balance = settings.walletBalance, balance > 10_000_000 {
+            if let balance = mechagramVisualGramBalance(peerId: context.account.peerId) ?? settings.walletBalance, balance > 10_000_000 {
                 var formattedLabel = formatTonAmountText(balance, dateTimeFormat: presentationData.dateTimeFormat)
                 if let decimalRange = formattedLabel.range(of: presentationData.dateTimeFormat.decimalSeparator) {
                     let fractionalDigitsCount = formattedLabel[decimalRange.upperBound...].count
@@ -268,7 +270,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         notificationsWarning = false
     }
     if !mechagramHideSettingsSessionOnly {
-        items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 99, text: (Locale.current.languageCode ?? "en") == "ru" ? "Настройки мода" : "Mod settings", icon: PresentationResourcesSettings.appearance, action: {
+        let shownProfile = mechagramMirrorPeer(accountPeerId: context.account.peerId)?.name ?? ""
+        items[.visualgram]!.append(PeerInfoScreenDisclosureItem(id: 99, label: shownProfile.isEmpty ? .none : .text(shownProfile), text: "Visualgram", icon: mechagramSettingsIcon, action: {
             interaction.openSettings(.exteraPort)
         }))
     }

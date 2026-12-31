@@ -35,17 +35,22 @@ private final class PeerWalletOverlayComponent: Component {
     let context: AccountContext
     let peer: EnginePeer
     let card: WalletCard?
+    // Display-only: the balance the profile shows, and whether the profile is shown as the account's own.
+    let visualBalance: Int64?
+    let showsAsOwn: Bool
     let sendMoney: (PeerWalletScreen) -> Void
 
-    init(context: AccountContext, peer: EnginePeer, card: WalletCard?, sendMoney: @escaping (PeerWalletScreen) -> Void) {
+    init(context: AccountContext, peer: EnginePeer, card: WalletCard?, visualBalance: Int64?, showsAsOwn: Bool, sendMoney: @escaping (PeerWalletScreen) -> Void) {
         self.context = context
         self.peer = peer
         self.card = card
+        self.visualBalance = visualBalance
+        self.showsAsOwn = showsAsOwn
         self.sendMoney = sendMoney
     }
 
     static func ==(lhs: PeerWalletOverlayComponent, rhs: PeerWalletOverlayComponent) -> Bool {
-        return lhs.context === rhs.context && lhs.peer == rhs.peer && lhs.card == rhs.card
+        return lhs.context === rhs.context && lhs.peer == rhs.peer && lhs.card == rhs.card && lhs.visualBalance == rhs.visualBalance && lhs.showsAsOwn == rhs.showsAsOwn
     }
 
     final class State: ComponentState {
@@ -550,7 +555,7 @@ private final class PeerWalletOverlayComponent: Component {
             var cardTopLimit = max(environment.safeInsets.top, environment.statusBarHeight) + 16.0
             self.noticeContainer.frame = CGRect(origin: .zero, size: availableSize)
             let noticeString: String?
-            if component.peer.id == component.context.account.peerId {
+            if component.showsAsOwn || component.peer.id == component.context.account.peerId {
                 noticeString = environment.strings.Wallet_PublicBalanceNotice
             } else if let balance = state.balance {
                 let amount = formatTonAmountText(balance, dateTimeFormat: environment.dateTimeFormat, formatString: environment.strings.Currency_Grams)
@@ -594,7 +599,7 @@ private final class PeerWalletOverlayComponent: Component {
                 transition: transition,
                 component: AnyComponent(WalletCardComponent(
                     theme: environment.theme,
-                    balance: state.balance,
+                    balance: component.visualBalance ?? state.balance,
                     fiatCurrency: state.fiatCurrency,
                     fiatRate: state.fiatRate,
                     dateTimeFormat: environment.dateTimeFormat,
@@ -659,7 +664,7 @@ private final class PeerWalletOverlayComponent: Component {
                 cardView.giftStyleUpdated = nil
             }
 
-            let isOwnWallet = component.peer.id == component.context.account.peerId
+            let isOwnWallet = component.showsAsOwn || component.peer.id == component.context.account.peerId
             let showsWalletInfo = !isOwnWallet && !state.hasOwnWallet
             let buttonSize = self.sendButton.update(
                 transition: transition,
@@ -718,11 +723,11 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
     private var didAnimateIn = false
     private var transitionSource: PeerWalletTransitionSource?
 
-    public init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peer: EnginePeer, card: WalletCard?, sourceView: UIView? = nil, sendMoney: @escaping (PeerWalletScreen) -> Void) {
+    public init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peer: EnginePeer, card: WalletCard?, visualBalance: Int64? = nil, showsAsOwn: Bool = false, sourceView: UIView? = nil, sendMoney: @escaping (PeerWalletScreen) -> Void) {
         self.transitionSource = PeerWalletTransitionSource(view: sourceView)
         super.init(
             context: context,
-            component: PeerWalletOverlayComponent(context: context, peer: peer, card: card, sendMoney: sendMoney),
+            component: PeerWalletOverlayComponent(context: context, peer: peer, card: card, visualBalance: visualBalance, showsAsOwn: showsAsOwn, sendMoney: sendMoney),
             navigationBarAppearance: .none,
             statusBarStyle: .ignore,
             theme: .default,

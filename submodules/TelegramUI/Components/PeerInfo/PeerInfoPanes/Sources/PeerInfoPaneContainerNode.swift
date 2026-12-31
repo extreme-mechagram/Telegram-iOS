@@ -772,6 +772,9 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
     
     private let initialPaneKey: PeerInfoPaneKey?
     
+    /// Somebody else's profile shown as the account's own.
+    public var mechagramShowsAsOwn = false
+
     public init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?, peerId: EnginePeer.Id, chatLocation: ChatLocation, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, isMediaOnly: Bool, initialPaneKey: PeerInfoPaneKey?, initialStoryFolderId: Int64?, initialGiftCollectionId: Int64?, switchToMediaTarget: PeerInfoSwitchToMediaTarget?) {
         self.context = context
         self.updatedPresentationData = updatedPresentationData
@@ -1108,7 +1111,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
         }
         
         if self.drawsBackground {
-            self.backgroundColor = MechagramVisualProfile.load(peerId: self.peerId.toInt64()).hasWallpaper ? .clear : backgroundColor
+            self.backgroundColor = MechagramVisualProfile.load(peerId: (self.mechagramShowsAsOwn ? self.context.account.peerId : self.peerId).toInt64()).hasWallpaper ? .clear : backgroundColor
         } else if self.backgroundColor != nil {
             self.backgroundColor = nil
         }
@@ -1249,6 +1252,9 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                     }
                 )
                 self.pendingPanes[key] = pane
+                if self.mechagramShowsAsOwn {
+                    (pane.pane.node as? PeerInfoGiftsPaneNode)?.mechagramShowsAsOwn = true
+                }
                 (pane.pane.node as? PeerInfoIslandPane)?.updateIslandBackgroundSource(self.islandBackgroundSource, transition: .immediate)
                 (pane.pane.node as? PeerInfoIslandPane)?.updateIslandMaskColor(self.islandMaskColor, transition: .immediate)
                 if self.panesFollowLayoutPresentationData {

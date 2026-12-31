@@ -36,8 +36,10 @@ assert(MechagramVisualProfile.normalizedRatingNumber("999999999999999999999", ma
 let name = "mechagram-visual-tests-" + UUID().uuidString
 let defaults = UserDefaults(suiteName: name)!
 assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == nil)
-defaults.set(true, forKey: "mechagram.visualBalances")
+// On until switched off: a balance that was set must show.
 defaults.set("42.000000001", forKey: "mechagram.visualTON")
+assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == 42_000_000_001)
+defaults.set(true, forKey: "mechagram.visualBalances")
 assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == 42_000_000_001)
 defaults.set("7.5", forKey: "mechagram.visual.gram.100")
 assert(MechagramVisualProfile.gramBalance(peerId: 100, defaults: defaults) == 7_500_000_000)
@@ -111,7 +113,7 @@ assert(banner.visibleBanner == nil)
 defaults.set(Data("broken".utf8), forKey: "mechagram.visual.profile.v1.100")
 assert(MechagramVisualProfile.load(peerId: 100, defaults: defaults) == MechagramVisualProfile())
 defaults.removePersistentDomain(forName: name)
-print("Mechagram: 56 visual profile validation, isolation, persistence and reset assertions passed")
+print("Mechagram: 57 visual profile validation, isolation, persistence and reset assertions passed")
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"

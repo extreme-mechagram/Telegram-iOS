@@ -287,6 +287,12 @@ public final class PeerInfoGiftsCoverComponent: Component {
             self.component = component
             self.state = state
             
+            if let previousComponent, previousComponent.peerId != component.peerId {
+                self.giftsDisposable?.dispose()
+                self.giftsDisposable = nil
+                self.gifts = []
+            }
+            
             let previousCurrentSize = self.currentSize
             self.currentSize = availableSize
                     

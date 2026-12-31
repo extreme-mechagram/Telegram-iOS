@@ -7,7 +7,7 @@ let walletAddressLength: Int = 48
 
 // Display-only override: callers retain real values for every operation.
 public func mechagramVisualBalance(isTon: Bool, decimalSeparator: String) -> String? {
-    guard UserDefaults.standard.bool(forKey: "mechagram.visualBalances"),
+    guard MechagramVisualProfile.visualBalancesEnabled(),
           let raw = UserDefaults.standard.string(forKey: isTon ? "mechagram.visualTON" : "mechagram.visualStars"),
           let amount = Double(raw), amount.isFinite, amount >= 0, amount <= 1_000_000_000_000 else {
         return nil

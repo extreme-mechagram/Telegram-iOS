@@ -1358,7 +1358,8 @@ public func peerInfoScreenData(
             
             let hasStoryArchive: Signal<Bool?, NoError>
             var storyArchiveListContext: StoryListContext?
-            if isMyProfile {
+            // Only the account can read its own archive.
+            if isMyProfile && peerId == context.account.peerId {
                 let storyArchiveListContextValue = PeerStoryListContext(account: context.account, peerId: peerId, isArchived: true, folderId: nil)
                 storyArchiveListContext = storyArchiveListContextValue
                 hasStoryArchive = storyArchiveListContextValue.state
@@ -1623,10 +1624,13 @@ public func peerInfoScreenData(
                 let (businessConnectedBot, walletBalance, agentState) = businessConnectedBotAndWalletBalanceAndAgentState
                 var availablePanes = availablePanes
                 if isMyProfile {
-                    availablePanes?.insert(.stories, at: 0)
+                    if peerId == context.account.peerId || hasStories == true {
+                        availablePanes?.insert(.stories, at: 0)
+                    }
                     if availablePanes != nil, profileGiftsContext != nil, let cachedData = peerView.cachedData as? CachedUserData {
                         if (cachedData.starGiftsCount ?? 0) > 0 || mechagramHasLocalProfileGifts(accountId: context.account.peerId, peerId: peerView.peerId) {
-                            availablePanes?.insert(.gifts, at: 1)
+                            let giftsIndex = min(1, availablePanes?.count ?? 0)
+                            availablePanes?.insert(.gifts, at: giftsIndex)
                         }
                     }
                     if let hasStoryArchive, hasStoryArchive {

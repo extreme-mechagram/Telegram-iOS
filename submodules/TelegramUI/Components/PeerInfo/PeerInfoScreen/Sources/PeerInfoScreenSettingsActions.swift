@@ -75,7 +75,10 @@ extension PeerInfoScreenNode {
                 var mode: PeerInfoControllerMode = .myProfile
                 if let mirror = mechagramMirrorPeer(accountPeerId: context.account.peerId), let mirrorPeer = await context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: mirror.id)).get() {
                     openedPeer = mirrorPeer
-                    mode = .generic
+                    // A person opens as the own profile; anything else has no such look.
+                    if case .user = mirrorPeer {} else {
+                        mode = .generic
+                    }
                 }
                 context.sharedContext.pushPeerInfoController(context: context, updatedPresentationData: self.controller?.updatedPresentationData, peer: openedPeer, mode: mode, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil, source: self.controller, push: { [weak self] controller in
                     self?.controller?.push(controller)

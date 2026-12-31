@@ -76,6 +76,9 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     private var peer: EnginePeer?
     private let initialGiftCollectionId: Int64?
     
+    /// Somebody else's gifts shown as the account's own: the button offers gifts to friends, as on the own profile.
+    public var mechagramShowsAsOwn = false
+    
     private var resultsAreEmpty = false
     public private(set) var isBottomPanelVisible = false
     
@@ -801,7 +804,9 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             
             let buttonTitle: String
             var buttonIconName: String?
-            if self.peerId == self.context.account.peerId {
+            if self.mechagramShowsAsOwn {
+                buttonTitle = params.presentationData.strings.PeerInfo_Gifts_Send
+            } else if self.peerId == self.context.account.peerId {
                 if case .all = self.currentCollection {
                     buttonTitle = params.presentationData.strings.PeerInfo_Gifts_Send
                 } else {
@@ -968,8 +973,8 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
         
     @objc private func buttonPressed() {
-        if self.peerId == self.context.account.peerId || self.canManage {
-            if case let .collection(id) = self.currentCollection {
+        if self.peerId == self.context.account.peerId || self.canManage || self.mechagramShowsAsOwn {
+            if !self.mechagramShowsAsOwn, case let .collection(id) = self.currentCollection {
                 self.addGiftsToCollection(id: id)
             } else {
                 let _ = (self.context.account.stateManager.contactBirthdays
@@ -1513,7 +1518,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         self.currentParams = (size, topInset, sideInset, bottomInset, deviceMetrics, visibleHeight, isScrollingLockedAtTop, expandProgress, navigationHeight, presentationData)
         self.presentationDataPromise.set(.single(presentationData))
         
-        let backgroundColor = MechagramVisualProfile.load(peerId: self.peerId.toInt64()).hasWallpaper ? UIColor.clear : self.pageColor ?? presentationData.theme.list.blocksBackgroundColor
+        let backgroundColor = MechagramVisualProfile.load(peerId: (self.mechagramShowsAsOwn ? self.context.account.peerId : self.peerId).toInt64()).hasWallpaper ? UIColor.clear : self.pageColor ?? presentationData.theme.list.blocksBackgroundColor
         if self.receivesPageColor {
             peerInfoApplyPageColor(layer: self.backgroundNode.layer, keyPath: "backgroundColor", previous: self.backgroundNode.backgroundColor?.cgColor, color: backgroundColor, transition: transition, set: {
                 self.backgroundNode.backgroundColor = backgroundColor

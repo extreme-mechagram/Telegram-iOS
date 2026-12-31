@@ -12,6 +12,15 @@ assert "if context.mechagramCustomAddressSet != nil || phoneNumber == nil { rust
 authorization = (root / "submodules/TelegramCore/Sources/Authorization.swift").read_text(encoding="utf-8")
 assert "case .sentCodePaymentRequired:\n" not in authorization
 assert "LOGIN_CODE_NOT_SENT" in authorization
+# Somebody else's profile shown as the own one must never be saved to the account.
+screen = (root / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift").read_text(encoding="utf-8")
+edit = screen.split("            case .edit:\n", 1)[1]
+assert edit.lstrip().startswith("if strongSelf.mechagramShowsAsOwn {")
+header = (root / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift").read_text(encoding="utf-8")
+assert "peer: state.isEditing ? (self.mechagramPersona == nil ? peer : ownPeer) : nil" in header
+# The app is called Visualgram; its identifiers stay, or an update would lose the account.
+build = (root / "Telegram/BUILD").read_text(encoding="utf-8")
+assert "<string>Mechagram</string>" not in build and build.count("<string>Visualgram</string>") == 9
 source = r'''
 import Foundation
 import Dispatch

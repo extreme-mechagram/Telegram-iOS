@@ -240,6 +240,12 @@ final class PeerInfoScrollNode: ASScrollNode {
 
 final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodeProtocol, ASScrollViewDelegate {
     private var mechagramStyleObserver: NSObjectProtocol?
+    private var mechagramPersonaId: EnginePeer.Id?
+    private let mechagramPersonaDisposable = MetaDisposable()
+    /// Somebody else's profile opened as "My Profile".
+    private var mechagramShowsAsOwn: Bool {
+        return self.isMyProfile && self.peerId != self.context.account.peerId
+    }
     private let mechagramWallpaperNode = ASDisplayNode(viewBlock: { MechagramProfileBackdropView() })
     weak var controller: PeerInfoScreenImpl?
     
@@ -541,9 +547,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         super.init()
         self.mechagramStyleObserver = NotificationCenter.default.addObserver(forName: Notification.Name("MechagramVisualStyleChanged"), object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
+            self.updateMechagramPersona()
             self.updatePresentationData(self.presentationData)
         }
-
+        self.updateMechagramPersona()
+        self.paneContainerNode.mechagramShowsAsOwn = self.mechagramShowsAsOwn
         
         self.paneContainerNode.parentController = controller
         
@@ -1607,9 +1615,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
 
         self.headerNode.openWallet = { [weak self] in
             guard let self, let controller = self.controller, let peer = self.data?.peer else { return }
-            let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (self.data?.cachedData as? CachedUserData)?.walletCard, sourceView: self.headerNode.walletBalance?.view, sendMoney: { [weak self] peerWalletScreen in
+            let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (self.data?.cachedData as? CachedUserData)?.walletCard, visualBalance: peer.id == self.context.account.peerId || self.isMyProfile ? mechagramVisualGramBalance(peerId: self.context.account.peerId) : nil, showsAsOwn: self.mechagramShowsAsOwn, sourceView: self.headerNode.walletBalance?.view, sendMoney: { [weak self] peerWalletScreen in
                 guard let self, let controller = self.controller else { return }
-                if peer.id == self.context.account.peerId {
+                if peer.id == self.context.account.peerId || self.mechagramShowsAsOwn {
                     guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {
                         self.openSettings(section: .wallet)
                         return
@@ -1644,7 +1652,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         }
         
         self.headerNode.requestAvatarExpansion = { [weak self] gallery, entries, centralEntry, _ in
-            guard let strongSelf = self, let peer = strongSelf.data?.peer else {
+            guard let strongSelf = self, let peer = strongSelf.headerNode.mechagramPersona?.peer ?? strongSelf.data?.peer else {
                 return
             }
 
@@ -1657,7 +1665,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 return
             }
             
-            if !gallery, let expiringStoryListState = strongSelf.expiringStoryListState, !expiringStoryListState.items.isEmpty {
+            if !gallery, strongSelf.headerNode.mechagramPersona == nil, let expiringStoryListState = strongSelf.expiringStoryListState, !expiringStoryListState.items.isEmpty {
                 strongSelf.openStories(fromAvatar: true)
                 
                 return
@@ -1748,6 +1756,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             case .back:
                 strongSelf.controller?.dismiss()
             case .edit:
+                if strongSelf.mechagramShowsAsOwn {
+                    // The editor writes to the account, so somebody else's name must never reach it.
+                    strongSelf.controller?.push(mechagramPersonaController(context: strongSelf.context))
+                    return
+                }
                 if case let .replyThread(message) = strongSelf.chatLocation {
                     let threadId = message.threadId
                     if let threadData = strongSelf.data?.threadData {
@@ -2770,8 +2783,43 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         return elements
     }
     
+    /// Loads whom Settings' header shows instead of the account (`mechagramMirrorPeer`), and drops it once unset.
+    private func updateMechagramPersona() {
+        guard self.isSettings else {
+            return
+        }
+        let id = mechagramMirrorPeer(accountPeerId: self.context.account.peerId)?.id
+        guard self.mechagramPersonaId != id else {
+            return
+        }
+        self.mechagramPersonaId = id
+        self.headerNode.mechagramPersona = nil
+        guard let id else {
+            self.mechagramPersonaDisposable.set(nil)
+            return
+        }
+        let gifts = ProfileGiftsContext(account: self.context.account, peerId: id)
+        let disposables = DisposableSet()
+        disposables.add(self.context.engine.peers.fetchAndUpdateCachedPeerData(peerId: id).start())
+        disposables.add((self.context.engine.data.subscribe(
+            TelegramEngine.EngineData.Item.Peer.Peer(id: id),
+            TelegramEngine.EngineData.Item.Peer.CachedData(id: id)
+        )
+        |> deliverOnMainQueue).start(next: { [weak self] peer, cachedData in
+            guard let self, self.mechagramPersonaId == id, let peer, case .user = peer else {
+                return
+            }
+            self.headerNode.mechagramPersona = (peer, cachedData, gifts)
+            if let (layout, navigationHeight) = self.validLayout {
+                self.containerLayoutUpdated(layout: layout, navigationHeight: navigationHeight, transition: .immediate)
+            }
+        }))
+        self.mechagramPersonaDisposable.set(disposables)
+    }
+    
     deinit {
         if let observer = self.mechagramStyleObserver { NotificationCenter.default.removeObserver(observer) }
+        self.mechagramPersonaDisposable.dispose()
         self.dataDisposable?.dispose()
         self.walletStickersPreloadDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
@@ -4858,7 +4906,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     private var isPreparingQrCode = false
 
     func openQrCode(fromNavigationButton: Bool = false) {
-        guard let data = self.data, let peer = data.peer, let controller = self.controller else {
+        guard let data = self.data, let peer = self.headerNode.mechagramPersona?.peer ?? data.peer, let controller = self.controller else {
             return
         }
         
@@ -5736,7 +5784,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         
         self.ignoreScrolling = true
         
-        let wallpaperStyle = MechagramVisualProfile.load(peerId: (self.data?.peer?.id ?? self.peerId).toInt64())
+        let wallpaperStyle = MechagramVisualProfile.load(peerId: (self.mechagramShowsAsOwn ? self.context.account.peerId : (self.data?.peer?.id ?? self.peerId)).toInt64())
         (self.mechagramWallpaperNode.view as? MechagramProfileBackdropView)?.update(style: wallpaperStyle)
         self.mechagramWallpaperNode.isHidden = !wallpaperStyle.hasWallpaper
         transition.updateFrame(node: self.mechagramWallpaperNode, frame: CGRect(origin: .zero, size: layout.size))

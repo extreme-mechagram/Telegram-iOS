@@ -908,6 +908,7 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
     private let disposable = MetaDisposable()
     private let positionDisposable = MetaDisposable()
     private var initializedList = false
+    private var initializedPeerId: EnginePeer.Id?
     private var ignoreNextProfilePhotoUpdate = false
     public var itemsUpdated: (([PeerInfoAvatarListItem]) -> Void)?
     public var currentIndexUpdated: (() -> Void)?
@@ -1464,8 +1465,17 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
         self.leftHighlightNode.frame = CGRect(origin: CGPoint(), size: CGSize(width: fadeWidth, height: size.height))
         self.rightHighlightNode.frame = CGRect(origin: CGPoint(x: size.width - fadeWidth, y: 0.0), size: CGSize(width: fadeWidth, height: size.height))
         
-        if let peer = peer, !self.initializedList {
+        if let peer = peer, !self.initializedList || self.initializedPeerId != peer.id {
+            if self.initializedList {
+                // Another peer's photos: nothing of the previous one's stays.
+                self.galleryEntries = []
+                self.items = []
+                self.currentIndex = 0
+                self.updateItems(size: size, update: true, transition: .immediate, stripTransition: .immediate)
+                self.itemsUpdated?([])
+            }
             self.initializedList = true
+            self.initializedPeerId = peer.id
                     
             let entry = additionalEntry
             |> map { representation -> AvatarGalleryEntry? in

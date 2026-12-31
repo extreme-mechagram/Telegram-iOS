@@ -45,6 +45,7 @@ import BundleIconComponent
 import MarqueeComponent
 import EdgeEffect
 import PeerInfoData
+import SettingsUI
 
 final class PeerInfoHeaderRegularContentNode: SparseNode {
     /// VoiceOver: the action buttons' container spans the header from its top, so the frame sort would read the buttons
@@ -226,6 +227,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     var music: ComponentView<Empty>?
     var walletBalance: ComponentView<Empty>?
     private var walletBalanceCutoutIcon: (color: UIColor, image: UIImage)?
+    /// Whom Settings shows instead of the account: display only, editing keeps the account's own peer.
+    var mechagramPersona: (peer: EnginePeer, cachedData: EngineCachedPeerData?, gifts: ProfileGiftsContext)?
+    
     var hasBottomStrip: Bool {
         return self.music != nil
     }
@@ -233,7 +237,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     /// The track the music strip shows for `peer` and `screenData` (`peerInfoProfileMusic`): none on Settings and on the
     /// account's own peer opened as a profile.
     func profileMusic(peer: EnginePeer?, screenData: PeerInfoScreenData?) -> TelegramMediaFile? {
-        guard let peer, peer.id != self.context.account.peerId || self.isMyProfile, let screenData else {
+        guard let peer, !self.isSettings, peer.id != self.context.account.peerId || self.isMyProfile, let screenData else {
             return nil
         }
         let list = screenData.savedMusicState.map { state -> (files: [TelegramMediaFile], isLoading: Bool) in
@@ -444,6 +448,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             guard let strongSelf = self, let state = strongSelf.state, let peer = strongSelf.peer, let presentationData = strongSelf.presentationData, let avatarSize = strongSelf.avatarSize else {
                 return
             }
+            guard strongSelf.mechagramPersona == nil else {
+                return
+            }
             strongSelf.editingContentNode.avatarNode.update(peer: peer, threadData: strongSelf.threadData, chatLocation: chatLocation, item: strongSelf.avatarListNode.item, updatingAvatar: state.updatingAvatar, uploadProgress: state.avatarUploadProgress, theme: presentationData.theme, avatarSize: avatarSize, isEditing: state.isEditing)
         }
 
@@ -593,7 +600,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     private var currentPanelStatusData: PeerInfoStatusData?
     func update(width: CGFloat, containerHeight: CGFloat, containerInset: CGFloat, sideInsets: PeerInfoSideInsets, statusBarHeight: CGFloat, navigationHeight: CGFloat, presentedInFormSheet: Bool, isMediaOnly: Bool, contentOffset: CGFloat, paneContainerY: CGFloat, presentationData: PresentationData, peer: EnginePeer?, cachedData: EngineCachedPeerData?, threadData: MessageHistoryThreadData?, peerNotificationSettings: TelegramPeerNotificationSettings?, threadNotificationSettings: TelegramPeerNotificationSettings?, globalNotificationSettings: EngineGlobalNotificationSettings?, statusData: PeerInfoStatusData?, panelStatusData: (PeerInfoStatusData?, PeerInfoStatusData?, CGFloat?), isSecretChat: Bool, isContact: Bool, isSettings: Bool, state: PeerInfoState, profileGiftsContext: ProfileGiftsContext?, screenData: PeerInfoScreenData?, isSearching: Bool, metrics: LayoutMetrics, deviceMetrics: DeviceMetrics, transition: ContainedViewLayoutTransition, additive: Bool, animateHeader: Bool) -> CGFloat {
-        let visualStyle = MechagramVisualProfile.load(peerId: peer?.id.toInt64() ?? 0)
+        let ownPeer = peer
+        let ownCachedData = cachedData
+        let cachedData: EngineCachedPeerData? = self.mechagramPersona.map { $0.cachedData } ?? cachedData
+        let profileGiftsContext = self.mechagramPersona?.gifts ?? profileGiftsContext
+        // Whoever is shown as the account wears the account's frame, banner and wallpaper.
+        let visualStyle = MechagramVisualProfile.load(peerId: (self.isSettings || self.isMyProfile ? self.context.account.peerId : ownPeer?.id)?.toInt64() ?? 0)
         // iPhone Duo: keep the header out of the side strip; without one every expression below is today's.
         let stripLeft = sideInsets.stripLeft
         let stripRight = sideInsets.stripRight
@@ -631,7 +643,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         // A suspicious peer's emoji status is not shown, as in their chat's title: neither the icon nor
         // the cover and colours a collectible status brings.
-        var peer = peer.map(mechagramVisualProfilePeer)
+        var peer = (self.mechagramPersona?.peer ?? ownPeer).map(mechagramVisualProfilePeer)
         if case let .user(user) = peer, user.emojiStatus != nil, (cachedData as? CachedUserData)?.isSuspiciousPeer == true {
             peer = .user(user.withUpdatedEmojiStatus(nil))
         }
@@ -697,7 +709,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         let currentSavedMusic = self.profileMusic(peer: peer, screenData: screenData)
         let currentWalletBalance: Int64?
-        if let peerId = peer?.id, peerId == self.context.account.peerId, let visual = mechagramVisualGramBalance(peerId: peerId) {
+        if !self.isSettings, let peerId = peer?.id, peerId == self.context.account.peerId || self.isMyProfile, let visual = mechagramVisualGramBalance(peerId: self.context.account.peerId) {
             currentWalletBalance = visual
         } else if !self.isSettings, let balance = (screenData?.cachedData as? CachedUserData)?.walletCard?.balance, balance >= 100_000_000 {
             currentWalletBalance = balance
@@ -749,7 +761,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         
         self.editingContentNode.alpha = state.isEditing ? 1.0 : 0.0
         
-        let editingContentHeight = self.editingContentNode.update(width: width, leftInset: sideInsets.sectionLeft, rightInset: sideInsets.sectionRight, statusBarHeight: statusBarHeight, navigationHeight: navigationHeight, presentedInFormSheet: presentedInFormSheet, peer: state.isEditing ? peer : nil, threadData: threadData, chatLocation: self.chatLocation, cachedData: cachedData, isContact: isContact, isSettings: isSettings || isMyProfile, presentationData: presentationData, transition: transition)
+        let editingContentHeight = self.editingContentNode.update(width: width, leftInset: sideInsets.sectionLeft, rightInset: sideInsets.sectionRight, statusBarHeight: statusBarHeight, navigationHeight: navigationHeight, presentedInFormSheet: presentedInFormSheet, peer: state.isEditing ? (self.mechagramPersona == nil ? peer : ownPeer) : nil, threadData: threadData, chatLocation: self.chatLocation, cachedData: ownCachedData, isContact: isContact, isSettings: isSettings || isMyProfile, presentationData: presentationData, transition: transition)
         transition.updateFrame(node: self.editingContentNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -contentOffset), size: CGSize(width: width, height: editingContentHeight)))
         
         let avatarOverlayFarme = self.editingContentNode.convert(self.editingContentNode.avatarNode.frame, to: self)
@@ -1321,12 +1333,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             
             if self.isSettings, case let .user(user) = peer {
                 var subtitle = formatPhoneNumber(context: self.context, number: user.phone ?? "")
-                if UserDefaults.standard.bool(forKey: "exteraPort.hideOwnPhoneNumber") {
+                if self.mechagramPersona != nil && (user.phone ?? "").isEmpty {
+                    // Most people hide their number.
+                    subtitle = ""
+                } else if UserDefaults.standard.bool(forKey: "exteraPort.hideOwnPhoneNumber") {
                     subtitle = "••••••••"
                 }
                 
                 if let mainUsername = user.addressName, !mainUsername.isEmpty {
-                    subtitle = "\(subtitle) • @\(mainUsername)"
+                    subtitle = subtitle.isEmpty ? "@\(mainUsername)" : "\(subtitle) • @\(mainUsername)"
                 }
                 subtitleStringText = subtitle
                 subtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(17.0), color: .white)
@@ -1984,8 +1999,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         }
         
         self.avatarListNode.update(size: CGSize(), avatarSize: avatarSize, isExpanded: self.isAvatarExpanded, peer: peer, isForum: isForum, threadId: self.forumTopicThreadId, threadInfo: threadData?.info, theme: presentationData.theme, transition: transition)
-        self.editingContentNode.avatarNode.update(peer: peer, threadData: threadData, chatLocation: self.chatLocation, item: self.avatarListNode.item, updatingAvatar: state.updatingAvatar, uploadProgress: state.avatarUploadProgress, theme: presentationData.theme, avatarSize: avatarSize, isEditing: state.isEditing)
-        self.avatarOverlayNode.update(peer: peer, threadData: threadData, chatLocation: self.chatLocation, item: self.avatarListNode.item, updatingAvatar: state.updatingAvatar, uploadProgress: state.avatarUploadProgress, theme: presentationData.theme, avatarSize: avatarSize, isEditing: state.isEditing)
+        self.editingContentNode.avatarNode.update(peer: self.mechagramPersona == nil ? peer : ownPeer, threadData: threadData, chatLocation: self.chatLocation, item: self.mechagramPersona == nil ? self.avatarListNode.item : nil, updatingAvatar: state.updatingAvatar, uploadProgress: state.avatarUploadProgress, theme: presentationData.theme, avatarSize: avatarSize, isEditing: state.isEditing)
+        self.avatarOverlayNode.update(peer: self.mechagramPersona == nil ? peer : ownPeer, threadData: threadData, chatLocation: self.chatLocation, item: self.mechagramPersona == nil ? self.avatarListNode.item : nil, updatingAvatar: state.updatingAvatar, uploadProgress: state.avatarUploadProgress, theme: presentationData.theme, avatarSize: avatarSize, isEditing: state.isEditing)
         if additive {
             transition.updateSublayerTransformScaleAdditive(node: self.avatarListNode.avatarContainerNode, scale: avatarScale)
             transition.updateSublayerTransformScaleAdditive(node: self.avatarOverlayNode, scale: avatarScale)
@@ -2746,7 +2761,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
 
         if currentSavedMusic != nil {
             let musicTransition = transition
-            let isOverlay = self.isAvatarExpanded || hasBackground
             let musicBandWidth = max(0.0, backgroundFrame.width - stripLeft - stripRight)
             if let currentSavedMusic {
                 var artist = presentationData.strings.MediaPlayer_UnknownArtist
@@ -2779,10 +2793,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                         file: currentSavedMusic,
                         title: track ?? "",
                         artist: artist,
-                        backgroundColor: isOverlay ? UIColor(white: 0.0, alpha: 0.24) : presentationData.theme.list.itemBlocksBackgroundColor,
-                        primaryColor: isOverlay ? .white : presentationData.theme.list.itemPrimaryTextColor,
-                        secondaryColor: isOverlay ? UIColor(white: 1.0, alpha: 0.7) : presentationData.theme.list.itemSecondaryTextColor,
-                        accentColor: isOverlay ? .white : presentationData.theme.list.itemAccentColor,
+                        theme: presentationData.theme,
+                        pattern: mechagramMusicPattern(),
                         action: { [weak self] in
                             self?.displaySavedMusic?()
                         }

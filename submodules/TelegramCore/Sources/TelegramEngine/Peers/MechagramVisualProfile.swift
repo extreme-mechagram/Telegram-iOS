@@ -80,10 +80,15 @@ public struct MechagramVisualProfile: Codable, Equatable {
         return NSDecimalNumber(string: value, locale: Locale(identifier: "en_US_POSIX")).multiplying(by: NSDecimalNumber(value: 1_000_000_000)).int64Value
     }
 
+    /// On until switched off, as the switch in the settings shows it.
+    public static func visualBalancesEnabled(defaults: UserDefaults = .standard) -> Bool {
+        return defaults.object(forKey: "mechagram.visualBalances") as? Bool ?? true
+    }
+
     public static func gramBalance(peerId: Int64, defaults: UserDefaults = .standard) -> Int64? {
         // The profile's own value goes with its styling; the shared visual balance has its own switch.
         if MechagramVisualProfile.load(peerId: peerId, defaults: defaults).enabled, let value = defaults.string(forKey: "mechagram.visual.gram.\(peerId)"), let nanos = MechagramVisualProfile.gramNanos(value) { return nanos }
-        guard defaults.bool(forKey: "mechagram.visualBalances"), let value = defaults.string(forKey: "mechagram.visualTON") else { return nil }
+        guard MechagramVisualProfile.visualBalancesEnabled(defaults: defaults), let value = defaults.string(forKey: "mechagram.visualTON") else { return nil }
         return MechagramVisualProfile.gramNanos(value)
     }
 
@@ -117,8 +122,8 @@ public func mechagramVisualProfilePeer(_ peer: EnginePeer) -> EnginePeer {
     return .user(result)
 }
 
-/// Whose profile "My Profile" opens, on this device only. The peer is opened for real, so its name, photo, gifts and
-/// music are its own; nothing about the account changes.
+/// Whom "My Profile" and the settings' header show, on this device only. The peer is loaded for real, so its name,
+/// photo, gifts and music are its own; nothing about the account changes, and editing always edits the account.
 public func mechagramMirrorPeer(accountPeerId: PeerId) -> (id: PeerId, name: String)? {
     let defaults = UserDefaults.standard
     let key = "mechagram.visual.mirror.\(accountPeerId.toInt64())"
@@ -136,6 +141,7 @@ public func mechagramSetMirrorPeer(accountPeerId: PeerId, peer: (id: PeerId, nam
         defaults.removeObject(forKey: key)
         defaults.removeObject(forKey: key + ".name")
     }
+    DispatchQueue.main.async { NotificationCenter.default.post(name: Notification.Name("MechagramVisualStyleChanged"), object: nil) }
 }
 
 public func mechagramVisualGramBalance(peerId: PeerId) -> Int64? {
